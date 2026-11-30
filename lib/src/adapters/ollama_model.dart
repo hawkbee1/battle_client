@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:battle_client/src/agent/order_model.dart';
+import 'package:battle_client/src/ports/order_model.dart';
 import 'package:http/http.dart' as http;
 
 /// {@template ollama_model_exception}
@@ -22,7 +22,7 @@ final class OllamaModelException implements Exception {
 
 /// {@template ollama_model}
 /// The model [name] of the Ollama server at [endpoint], asked for orders
-/// as JSON that follows [schema] (the adapter of [OrderModel]). Thinking is
+/// as JSON (the adapter of [OrderModel]). Thinking is
 /// off: the night trials of 2026-11-29 decided in about 9 s without it.
 /// {@endtemplate}
 final class OllamaModel implements OrderModel {
@@ -45,35 +45,14 @@ final class OllamaModel implements OrderModel {
 
   final http.Client _http;
 
-  /// The shape of an answer: at most one order per unit.
-  static const Map<String, Object?> schema = {
-    'type': 'object',
-    'properties': {
-      'orders': {
-        'type': 'array',
-        'items': {
-          'type': 'object',
-          'properties': {
-            'unit': {'type': 'string'},
-            'action': {
-              'type': 'string',
-              'enum': ['move', 'fire', 'capture', 'reload', 'wait'],
-            },
-            'x': {'type': 'number'},
-            'y': {'type': 'number'},
-            'target': {'type': 'string'},
-          },
-          'required': ['unit', 'action'],
-        },
-      },
-    },
-    'required': ['orders'],
-  };
-
   /// Throws an [OllamaModelException] when the server does not answer 200,
-  /// and a `FormatException` when the answer holds no orders.
+  /// and a `FormatException` when its answer holds no orders.
   @override
-  Future<ModelAnswer> orders(String system, String view) async {
+  Future<ModelAnswer> orders(
+    String system,
+    String view,
+    Map<String, Object?> schema,
+  ) async {
     final response = await _http
         .post(
           endpoint.resolve('/api/chat'),
@@ -99,8 +78,14 @@ final class OllamaModel implements OrderModel {
     if (response.statusCode != 200) {
       throw OllamaModelException(response.statusCode, body);
     }
-    final reply = jsonDecode(body) as Map<String, Object?>;
-    final content = (reply['message']! as Map)['content']! as String;
+    final reply = jsonDecode(body);
+    if (reply case {'message': {'content': final String content}}) {
+      return _answer(reply as Map<String, Object?>, content);
+    }
+    throw FormatException('no message content', body);
+  }
+
+  static ModelAnswer _answer(Map<String, Object?> reply, String content) {
     final orders = switch (jsonDecode(content)) {
       {'orders': final List<Object?> orders} => [
         for (final order in orders)

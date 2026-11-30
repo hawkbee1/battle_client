@@ -10,7 +10,12 @@ import 'package:test/test.dart';
 import '../../helpers/fakes.dart';
 import '../../helpers/model_fakes.dart';
 
-const _rules = ModelRules(mapWidthM: 1000, mapHeightM: 1000);
+const _rules = ModelRules(
+  mapWidthM: 1000,
+  mapHeightM: 1000,
+  captureRadiusM: 30,
+  captureDuration: Duration(minutes: 30),
+);
 const _commander = 'commander-0123456789abcdef0123456789abcdef';
 
 Burst _burst(String attacker, {int hits = 1}) => Burst(
@@ -252,13 +257,104 @@ void main() {
       );
     });
 
-    test('hears nothing but tick updates', () {
-      withAgent(const [], () {
-        transport.last.deliver(const Goodbye(GoodbyeReason.battleEnded));
-        async.flushMicrotasks();
+    test('a wait or a refusal heard before the decision is logged still '
+        'reaches its shot', () {
+      withAgent(
+        [
+          {'unit': 'u1', 'action': 'fire', 'target': 'enemy-1'},
+          {'unit': 'unit-1', 'action': 'fire', 'target': 'enemy-1'},
+        ],
+        () {
+          final decision = drive(async, agent.decide(), [transport])!;
+          final [first, second] = [
+            for (final order in decision.orders) order.answer!.seq!,
+          ];
+          final start = decision.battleTime;
+          deliver(
+            TickUpdate(
+              at: start,
+              events: [
+                OrderDelayed(
+                  seq: first,
+                  until: start + const Duration(seconds: 20),
+                ),
+                OrderRefused(seq: second, reason: 'out_of_range'),
+              ],
+            ),
+          );
+          deliver(
+            TickUpdate(
+              at: start + const Duration(seconds: 20),
+              bursts: [_burst(_commander)],
+            ),
+          );
+          log.record(decision);
 
-        expect(rows, isEmpty);
-      });
+          expect(results(), {
+            '$_commander fire':
+                'waited 20 s, hit 1/1: enemy-1 -12 hp (damaged)',
+            'unit-1 fire': 'refused out_of_range',
+          });
+        },
+      );
+    });
+
+    test('two shots of one unit take its next shots in order, and its '
+        'shots from before the decision are not theirs', () {
+      withAgent(
+        [
+          {'unit': 'unit-1', 'action': 'fire', 'target': 'enemy-1'},
+          {'unit': 'unit-1', 'action': 'fire', 'target': 'enemy-1'},
+        ],
+        () {
+          final decision = drive(async, agent.decide(), [transport])!;
+          final start = decision.battleTime;
+          deliver(
+            TickUpdate(
+              at: start - const Duration(seconds: 5),
+              bursts: [_burst('unit-1')],
+            ),
+          );
+          log.record(decision);
+          deliver(
+            TickUpdate(
+              at: start + const Duration(seconds: 1),
+              bursts: [_burst('unit-1', hits: 0)],
+            ),
+          );
+          deliver(
+            TickUpdate(
+              at: start + const Duration(seconds: 2),
+              bursts: [_burst('unit-1')],
+            ),
+          );
+
+          expect(rows.map((row) => row.result), [
+            'missed',
+            'hit 1/1: enemy-1 -12 hp (damaged)',
+          ]);
+        },
+      );
+    });
+
+    test('hears nothing but tick updates, and stops hearing once closed', () {
+      withAgent(
+        [
+          {'unit': 'unit-1', 'action': 'fire', 'target': 'enemy-1'},
+        ],
+        () {
+          final decision = drive(async, agent.decide(), [transport])!;
+          log.record(decision);
+          transport.last.deliver(const Goodbye(GoodbyeReason.battleEnded));
+          async.flushMicrotasks();
+
+          expect(rows, isEmpty);
+
+          log.close();
+
+          expect(rows.single.result, 'accepted, outcome not seen');
+        },
+      );
     });
   });
 }

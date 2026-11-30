@@ -10,8 +10,14 @@ import 'package:test/test.dart';
 import '../../helpers/fakes.dart';
 import '../../helpers/model_fakes.dart';
 
-const _rules = ModelRules(mapWidthM: 1000, mapHeightM: 1000);
+const _rules = ModelRules(
+  mapWidthM: 1000,
+  mapHeightM: 1000,
+  captureRadiusM: 30,
+  captureDuration: Duration(minutes: 30),
+);
 const _commander = 'commander-0123456789abcdef0123456789abcdef';
+const _enemy = 'soldier-fedcba9876543210fedcba9876543210';
 
 ModelAgent _agent(
   FakeAsync async,
@@ -37,7 +43,7 @@ void main() {
             [
               unitAt(_commander, 0, 0, type: 'commander', private: privateOf()),
               unitAt('unit-2', 5, 0, private: privateOf()),
-              unitAt('enemy-1', 100, 0, section: 's-9', team: 'red'),
+              unitAt(_enemy, 100, 0, section: 's-9', team: 'red'),
             ],
             relics: [
               RelicView(relicId: 'relic-1', position: Position.metres(0, 0, 0)),
@@ -46,7 +52,7 @@ void main() {
         );
         final model = ScriptedModel([
           answerOf([
-            {'unit': 'u1', 'action': 'fire', 'target': 'enemy-1'},
+            {'unit': 'u1', 'action': 'fire', 'target': 'u2'},
             {'unit': 'unit-2', 'action': 'move', 'x': 10, 'y': 20.5},
             {'unit': 'unit-2', 'action': 'capture', 'target': 'relic-1'},
             {'unit': 'unit-2', 'action': 'reload'},
@@ -62,7 +68,7 @@ void main() {
         ], refuse: (order) => order is Reload ? 'full_magazine' : null)!;
 
         expect(transport.last.commands.map((sent) => sent.command.order), [
-          const Fire(unitId: _commander, targetId: 'enemy-1'),
+          const Fire(unitId: _commander, targetId: _enemy),
           Move(unitId: 'unit-2', to: Position.metres(10, 20.5, 2)),
           const Capture(unitId: 'unit-2', relicId: 'relic-1'),
           const Reload(unitId: 'unit-2'),
@@ -73,6 +79,8 @@ void main() {
         expect(decision.orders, hasLength(4));
         expect(decision.orders.last.answer!.refusal, 'full_magazine');
         expect(decision.view, contains('- u1 commander at (0, 0)'));
+        expect(decision.view, contains('- u2 soldier at (100, 0)'));
+        expect(model.schemas.single, ModelView.answerSchema);
         expect(model.read.single.$1, contains('You are team blue'));
 
         drive(async, agent.decide(), [transport]);
@@ -80,7 +88,7 @@ void main() {
         expect(
           model.read.last.$2,
           allOf(
-            contains('- u1 fire enemy-1: accepted'),
+            contains('- u1 fire u2: accepted'),
             contains('- unit-2 move (10, 20.5): accepted'),
             contains('- unit-2 capture relic-1: accepted'),
             contains('- unit-2 reload: refused full_magazine'),
@@ -176,6 +184,60 @@ void main() {
         expect(decision.error, same(error));
         expect(decision.answer, isNull);
         expect(decision.orders, isEmpty);
+        expect(transport.last.commands, isEmpty);
+      });
+    });
+
+    test('after a model error, the next view still holds the answers to '
+        'the last orders sent', () {
+      fakeAsync((async) {
+        final (client, transport) = signedIn(
+          async,
+          view: viewOf([unitAt('unit-1', 0, 0, private: privateOf())]),
+        );
+        final model = ScriptedModel([
+          answerOf([
+            {'unit': 'unit-1', 'action': 'reload'},
+          ]),
+          Exception('ollama down'),
+          answerOf(const []),
+        ]);
+        final agent = _agent(async, client, model);
+
+        drive(async, agent.decide(), [transport]);
+        final failed = drive(async, agent.decide(), [transport])!;
+        final next = drive(async, agent.decide(), [transport])!;
+
+        expect(failed.error, isA<Exception>());
+        expect(next.error, isNull);
+        expect(next.view, contains('- unit-1 reload: accepted'));
+      });
+    });
+
+    test('sends nothing once its client stopped during the decision', () {
+      fakeAsync((async) {
+        final (client, transport) = signedIn(
+          async,
+          view: viewOf([unitAt('unit-1', 0, 0, private: privateOf())]),
+        );
+        final agent = _agent(
+          async,
+          client,
+          ScriptedModel([
+            answerOf([
+              {'unit': 'unit-1', 'action': 'reload'},
+            ]),
+          ], delay: const Duration(seconds: 9)),
+        );
+
+        final deciding = agent.decide();
+        async.elapse(const Duration(seconds: 1));
+        transport.last.deliver(const Goodbye(GoodbyeReason.battleEnded));
+        final decision = drive(async, deciding, [transport])!;
+
+        expect(client.status, ClientStatus.stopped);
+        expect(decision.orders.single.order, const Reload(unitId: 'unit-1'));
+        expect(decision.orders.single.answer, isNull);
         expect(transport.last.commands, isEmpty);
       });
     });

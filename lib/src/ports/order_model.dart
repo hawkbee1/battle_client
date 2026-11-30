@@ -36,8 +36,13 @@ abstract interface class OrderModel {
   /// The model's name, as the logs show it.
   String get name;
 
-  /// The orders for [view], under the instructions [system].
-  Future<ModelAnswer> orders(String system, String view);
+  /// The orders for [view], under the instructions [system], as JSON
+  /// that follows [schema].
+  Future<ModelAnswer> orders(
+    String system,
+    String view,
+    Map<String, Object?> schema,
+  );
 
   /// Frees what it holds.
   void close();

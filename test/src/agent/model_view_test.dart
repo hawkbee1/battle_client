@@ -5,7 +5,12 @@ import 'package:test/test.dart';
 import '../../helpers/model_fakes.dart';
 
 const _now = Duration(minutes: 5);
-const _rules = ModelRules(mapWidthM: 3000, mapHeightM: 2000);
+const _rules = ModelRules(
+  mapWidthM: 3000,
+  mapHeightM: 2000,
+  captureRadiusM: 30,
+  captureDuration: Duration(minutes: 30),
+);
 const _commander = 'commander-0123456789abcdef0123456789abcdef';
 
 void main() {
@@ -63,6 +68,7 @@ void main() {
             rules: const ModelRules(
               mapWidthM: 1000,
               mapHeightM: 1000,
+              captureRadiusM: 30,
               captureDuration: Duration(seconds: 90),
             ),
             ids: ShortIds(),
@@ -164,7 +170,7 @@ void main() {
             '- u1 commander at (10, 20), hp 100/100, AP 30/30, weapon rifle, '
             'rounds 10, MOVING there, arrives in 40 s, busy for 6 s, waiting: '
             'fire at unit-9 in 12 s; move to (50, 60) in 20 s; capture '
-            'relic-1 in 0 s; reload in 0 s; Observe in 0 s',
+            'relic-1 in 0 s; reload in 0 s; observe in 0 s',
           ),
         );
         expect(
@@ -174,7 +180,7 @@ void main() {
       });
 
       test('shows an enemy with the distance to the nearest own unit, and '
-          'leaves out the dead and a unit seen without its private state', () {
+          'leaves out the dead', () {
         final lines = text(
           viewOf([
             unitAt('a', 0, 0, private: privateOf()),
@@ -190,6 +196,23 @@ void main() {
         expect(lines, contains('- stored soldier at not on the field'));
         expect(lines, isNot(contains('gone')));
         expect(lines, isNot(contains('dead')));
+      });
+
+      test('shows an enemy seen while no unit of its own is on the field', () {
+        final lines = text(
+          viewOf([
+            unitAt('stored', 0, 0, onField: false, private: privateOf()),
+            unitAt('e', 300, 0, section: 's-9', team: 'red'),
+          ]),
+        );
+
+        expect(
+          lines,
+          contains(
+            '- e soldier at (300, 0), hp 100/100, no unit of yours on the '
+            'field',
+          ),
+        );
       });
 
       test("Q-REL-17 shows its team's pot on a relic, filling or full, and "

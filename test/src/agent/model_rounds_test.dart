@@ -10,7 +10,12 @@ import 'package:test/test.dart';
 import '../../helpers/fakes.dart';
 import '../../helpers/model_fakes.dart';
 
-const _rules = ModelRules(mapWidthM: 1000, mapHeightM: 1000);
+const _rules = ModelRules(
+  mapWidthM: 1000,
+  mapHeightM: 1000,
+  captureRadiusM: 30,
+  captureDuration: Duration(minutes: 30),
+);
 
 void main() {
   group(ModelRounds, () {
@@ -143,7 +148,11 @@ final class _Recorder implements OrderModel {
   String get name => 'recorder';
 
   @override
-  Future<ModelAnswer> orders(String system, String view) async {
+  Future<ModelAnswer> orders(
+    String system,
+    String view,
+    Map<String, Object?> schema,
+  ) async {
     decided.add(section);
     await Future<void>.delayed(delay);
     return const ModelAnswer(raw: '{"orders": []}', orders: []);

@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:battle_client/src/agent/model_view.dart';
-import 'package:battle_client/src/agent/order_model.dart';
 import 'package:battle_client/src/battle_client.dart';
 import 'package:battle_client/src/ports/clock.dart';
+import 'package:battle_client/src/ports/order_model.dart';
 import 'package:battle_protocol/battle_protocol.dart';
 
 /// {@template model_order}
@@ -94,7 +94,7 @@ final class ModelAgent {
     this.startingUnits = const [],
     this.maxOrders = 8,
     this.answerTimeout = const Duration(seconds: 15),
-  }) : view = ModelView(rules: rules, ids: ShortIds());
+  }) : modelView = ModelView(rules: rules, ids: ShortIds());
 
   /// Its client.
   final BattleClient client;
@@ -103,7 +103,7 @@ final class ModelAgent {
   final OrderModel model;
 
   /// What it shows its model.
-  final ModelView view;
+  final ModelView modelView;
 
   /// Its wall clock.
   final Clock clock;
@@ -134,7 +134,7 @@ final class ModelAgent {
           unit.private?.place == UnitPlace.stored) {
         await _send(
           Deploy(unitId: unit.unitId),
-          'deploy ${view.ids.short(unit.unitId)}',
+          'deploy ${modelView.ids.short(unit.unitId)}',
         );
       }
     }
@@ -154,7 +154,7 @@ final class ModelAgent {
     final reinforced = !onField && startingUnits.isNotEmpty;
     if (reinforced) await deploy();
     final battleTime = client.battleTime!;
-    final text = view.text(
+    final text = modelView.text(
       client.view,
       sectionId: seat.sectionId,
       team: seat.team,
@@ -164,7 +164,11 @@ final class ModelAgent {
     final at = clock.now();
     final ModelAnswer answer;
     try {
-      answer = await model.orders(view.system(seat.team), text);
+      answer = await model.orders(
+        modelView.system(seat.team),
+        text,
+        ModelView.answerSchema,
+      );
     } on Object catch (error) {
       return ModelDecision(
         at: at,
@@ -208,6 +212,11 @@ final class ModelAgent {
   /// Sends [order], described as [text] in the next view; null when the
   /// host does not answer in time.
   Future<CommandAnswer?> _send(Order order, String text) async {
+    if (client.status == ClientStatus.stopped) {
+      // The battle ended, or the host refused the client, mid-decision.
+      _last.add('$text: not sent, the client stopped');
+      return null;
+    }
     try {
       final answer = await client.send(order).timeout(answerTimeout);
       _last.add(
@@ -222,7 +231,9 @@ final class ModelAgent {
 
   (Order?, String?) _build(Map<String, Object?> given, String sectionId) {
     final name = given['unit'];
-    final unit = name is String ? client.view.units[view.ids.long(name)] : null;
+    final unit = name is String
+        ? client.view.units[modelView.ids.long(name)]
+        : null;
     if (unit == null || unit.sectionId != sectionId) {
       return (null, 'no unit $name in your section');
     }
@@ -243,7 +254,7 @@ final class ModelAgent {
       case 'fire':
         if (target is! String) return (null, 'fire without a target');
         return (
-          Fire(unitId: unit.unitId, targetId: view.ids.long(target)),
+          Fire(unitId: unit.unitId, targetId: modelView.ids.long(target)),
           null,
         );
       case 'capture':

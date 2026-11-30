@@ -25,12 +25,20 @@ final class ScriptedModel implements OrderModel {
   /// The instructions and views it read, in order.
   final read = <(String, String)>[];
 
+  /// The answer shapes it was asked for, in order.
+  final schemas = <Map<String, Object?>>[];
+
   /// Whether it was closed.
   bool closed = false;
 
   @override
-  Future<ModelAnswer> orders(String system, String view) async {
+  Future<ModelAnswer> orders(
+    String system,
+    String view,
+    Map<String, Object?> schema,
+  ) async {
     read.add((system, view));
+    schemas.add(schema);
     await Future<void>.delayed(delay);
     final answer = answers.removeAt(0);
     if (answer is Exception) throw answer;

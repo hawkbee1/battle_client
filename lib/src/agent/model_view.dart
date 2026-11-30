@@ -42,8 +42,8 @@ final class ModelRules {
   const new({
     required this.mapWidthM,
     required this.mapHeightM,
-    this.captureRadiusM = 30,
-    this.captureDuration = const Duration(minutes: 30),
+    required this.captureRadiusM,
+    required this.captureDuration,
   });
 
   /// The map's width, west to east, in metres.
@@ -73,6 +73,32 @@ final class ModelView {
 
   /// The short names of its ids.
   final ShortIds ids;
+
+  /// The shape of a model's answer: at most one order per unit, each an
+  /// action the instructions name.
+  static const Map<String, Object?> answerSchema = {
+    'type': 'object',
+    'properties': {
+      'orders': {
+        'type': 'array',
+        'items': {
+          'type': 'object',
+          'properties': {
+            'unit': {'type': 'string'},
+            'action': {
+              'type': 'string',
+              'enum': ['move', 'fire', 'capture', 'reload', 'wait'],
+            },
+            'x': {'type': 'number'},
+            'y': {'type': 'number'},
+            'target': {'type': 'string'},
+          },
+          'required': ['unit', 'action'],
+        },
+      },
+    },
+    'required': ['orders'],
+  };
 
   /// The instructions for team [team].
   String system(String team) {
@@ -123,12 +149,16 @@ Use only ids from the view. Read the answers to your last orders: a refused orde
           (u) => u.position != null && _distance(u.position!, relic) <= radius,
         )
         .length;
-    String nearest(UnitView enemy) => mine
-        .where((u) => u.position != null)
-        .map((u) => _distance(u.position!, enemy.position!))
-        .fold<double>(double.infinity, min)
-        .round()
-        .toString();
+    String nearest(UnitView enemy) {
+      final distances = [
+        for (final unit in mine)
+          if (unit.position case final at?) _distance(at, enemy.position!),
+      ];
+      return distances.isEmpty
+          ? 'no unit of yours on the field'
+          : '${distances.reduce(min).round()} m from your nearest unit';
+    }
+
     final metres = '${radius.round()} m';
     String relicLine(RelicView relic) {
       final foes = within(enemies, relic.position);
@@ -142,7 +172,7 @@ Use only ids from the view. Read the answers to your last orders: a refused orde
     String enemyLine(UnitView enemy) =>
         '- ${ids.short(enemy.unitId)} ${enemy.unitType} at '
         '${_at(enemy.position)}, hp ${enemy.hp.round()}/'
-        '${enemy.maxHp.round()}, ${nearest(enemy)} m from your nearest unit';
+        '${enemy.maxHp.round()}, ${nearest(enemy)}';
     String hqLine(HqView hq) =>
         '${hq.team == team ? 'Your' : 'Enemy'} HQ (id hq-${hq.team}) at '
         '${_at(hq.position)}, hp ${hq.hp.round()}/${hq.maxHp.round()}.';
@@ -199,7 +229,8 @@ Use only ids from the view. Read the answers to your last orders: a refused orde
     Fire(:final targetId) => 'fire at ${ids.short(targetId)}',
     Capture(:final relicId) => 'capture $relicId',
     Reload() => 'reload',
-    _ => order.runtimeType.toString(),
+    Observe() => 'observe',
+    _ => 'another order',
   };
 
   String _pot(CaptureView? capture, Duration now) => switch (capture) {

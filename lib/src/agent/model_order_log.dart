@@ -104,7 +104,8 @@ final class ModelOrderRow {
   };
 }
 
-/// A shot sent and accepted, waiting for its outcome.
+/// A shot sent and accepted, waiting for its outcome: the end of its
+/// wait, when it waited, or its refusal at that end.
 final class _Shot {
   new(this.row, {required this.seq, required this.unitId, required this.after});
 
@@ -112,6 +113,8 @@ final class _Shot {
   final int seq;
   final String unitId;
   final Duration after;
+  Duration? until;
+  String? refusal;
 }
 
 /// {@template model_order_log}
@@ -136,22 +139,23 @@ final class ModelOrderLog {
   final void Function(ModelOrderRow row) write;
 
   final _pending = <_Shot>[];
-  final _delayed = <int, Duration>{};
-  final _refused = <int, String>{};
+  final _delayed = <int, (Duration, Duration)>{};
+  final _refused = <int, (Duration, String)>{};
   final _shots = <(Duration, String, String)>[];
+  StreamSubscription<HostMessage>? _listening;
 
-  /// How long a shot seen waits for the order it answers: one recorded
-  /// after the section saw its shot.
+  /// How long what the section heard waits for the order it answers: an
+  /// order is recorded once its decision ends, after its first events.
   static const _kept = Duration(minutes: 10);
 
-  /// Starts hearing the section's stream.
+  /// Starts hearing the section's stream, until [close].
   StreamSubscription<HostMessage> start() =>
-      agent.client.messages.listen(_hear);
+      _listening = agent.client.messages.listen(_hear);
 
   /// Logs the orders of [decision].
   void record(ModelDecision decision) {
     final answer = decision.answer;
-    final ids = agent.view.ids;
+    final ids = agent.modelView.ids;
     for (final order in decision.orders) {
       final given = order.given;
       final unit = given['unit'];
@@ -179,7 +183,9 @@ final class ModelOrderLog {
       switch ((order.order, order.answer)) {
         case (Fire(), CommandAnswer(:final seq?)):
           _pending.add(
-            _Shot(row, seq: seq, unitId: unitId, after: decision.battleTime),
+            _Shot(row, seq: seq, unitId: unitId, after: decision.battleTime)
+              ..until = _delayed.remove(seq)?.$2
+              ..refusal = _refused.remove(seq)?.$2,
           );
         case (_, CommandAnswer(:final refusal?)):
           write(row.withResult('refused $refusal'));
@@ -194,8 +200,10 @@ final class ModelOrderLog {
     _resolve();
   }
 
-  /// Writes the shots whose outcome the section has not seen.
+  /// Stops hearing the section's stream, and writes the shots whose
+  /// outcome it has not seen.
   void close() {
+    unawaited(_listening?.cancel());
     for (final shot in _pending) {
       write(shot.row.withResult('accepted, outcome not seen'));
     }
@@ -207,9 +215,17 @@ final class ModelOrderLog {
     for (final event in message.events) {
       switch (event) {
         case OrderDelayed(:final seq, :final until):
-          _delayed[seq] = until;
+          if (_shotOf(seq) case final shot?) {
+            shot.until = until;
+          } else {
+            _delayed[seq] = (message.at, until);
+          }
         case OrderRefused(:final seq, :final reason):
-          _refused[seq] = reason;
+          if (_shotOf(seq) case final shot?) {
+            shot.refusal = reason;
+          } else {
+            _refused[seq] = (message.at, reason);
+          }
         case _:
           break;
       }
@@ -230,18 +246,24 @@ final class ModelOrderLog {
     for (final fired in message.fired) {
       _shots.add((message.at, fired.attackerId, 'fired, outcome not seen'));
     }
-    _shots.removeWhere((seen) => seen.$1 < message.at - _kept);
+    final old = message.at - _kept;
+    _shots.removeWhere((seen) => seen.$1 < old);
+    _delayed.removeWhere((_, heard) => heard.$1 < old);
+    _refused.removeWhere((_, heard) => heard.$1 < old);
     _resolve();
   }
 
+  _Shot? _shotOf(int seq) =>
+      _pending.where((shot) => shot.seq == seq).firstOrNull;
+
   void _resolve() {
     for (final shot in List.of(_pending)) {
-      final waited = _delayed[shot.seq];
+      final waited = shot.until;
       final prefix = waited == null
           ? ''
           : 'waited ${(waited - shot.after).inSeconds} s, ';
       final String? outcome;
-      if (_refused.remove(shot.seq) case final reason?) {
+      if (shot.refusal case final reason?) {
         outcome = 'refused $reason';
       } else {
         final from = waited ?? shot.after;
@@ -252,7 +274,6 @@ final class ModelOrderLog {
       }
       if (outcome == null) continue;
       _pending.remove(shot);
-      _delayed.remove(shot.seq);
       write(shot.row.withResult('$prefix$outcome'));
     }
   }

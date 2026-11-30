@@ -325,6 +325,62 @@ final class OrderPreCheck {
     return _shot(shooter, weapon, time);
   }
 
+  /// The next shot of [shooter], wherever it goes (M7 Issue 17): the unit is
+  /// on the field, armed, has a round and the AP the shot costs. Where the
+  /// shot goes is [fire]'s, [fireAtPosition]'s and [fireAimed]'s to say.
+  PreChecked shoot({required UnitView shooter, required Duration time}) {
+    final early = _armed(shooter);
+    if (early != null) return early;
+    final weapon = weaponType(shooter.weapon);
+    // A weapon this client does not know: the host decides.
+    return weapon == null
+        ? const PreCheckPassed()
+        : _shot(shooter, weapon, time);
+  }
+
+  /// [unit] does the role action [action] (UNIT-38) at battle time [time]:
+  /// on the field, listed by its type, and with the AP it costs now
+  /// (COMBAT-06, decision 245): a capture or push contribution, a repair, a
+  /// heal, an observation. A build costs what its structure does, which is
+  /// not known before one is chosen, so only its state is checked. Where the
+  /// action goes (a relic, a friend, a place) is the host's to say.
+  PreChecked act({
+    required UnitView unit,
+    required UnitAction action,
+    required Duration time,
+  }) {
+    if (!_onField(unit)) {
+      return const PreCheckRefused(PreCheckRefusal.notOnField);
+    }
+    final type = units.unitTypes[unit.unitType];
+    // A unit type this client does not know: the host decides.
+    if (type == null) return const PreCheckPassed();
+    if (!type.actions.contains(action)) {
+      return const PreCheckRefused(PreCheckRefusal.notInActions);
+    }
+    final cost = roleCostAp(unit, action);
+    return cost == null
+        ? const PreCheckPassed()
+        : _paid(unit.private!.ap, cost, time);
+  }
+
+  /// The AP [unit] pays for the role action [action] (COMBAT-06): a capture
+  /// or push contribution, a repair, a heal, an observation; null for a
+  /// build, which costs what its structure does, and for a type that does not
+  /// know the action.
+  double? roleCostAp(UnitView unit, UnitAction action) => switch (action) {
+    UnitAction.capture => capture.contributionAp,
+    UnitAction.push => combat.push.contributionAp,
+    UnitAction.repair => combat.actions.repair.ap,
+    UnitAction.heal => units.unitTypes[unit.unitType]?.role.healAp,
+    UnitAction.observe => units.unitTypes[unit.unitType]?.role.observe?.ap,
+    UnitAction.build => null,
+  };
+
+  /// The horizontal distance between two positions, in metres: the host's
+  /// range and radius (`World.distanceM` in `battle_host`).
+  double distanceM(Position a, Position b) => _distanceM(a, b);
+
   /// [unit] reloads its weapon (COMBAT-33): time only, no AP (COMBAT-05).
   PreChecked reload(UnitView unit) => _armed(unit) ?? const PreCheckPassed();
 

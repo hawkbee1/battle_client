@@ -122,8 +122,10 @@ final class _Shot {
 /// order of each decision [record]ed, given to [write]. A row is written
 /// at once, except for an accepted shot: it waits until the section sees
 /// what came of it. That is the unit's first shot from then on, or, for a
-/// shot that waited for AP, from the end of its wait, or a refusal at the
-/// end of its wait. [close] writes the shots still waiting.
+/// shot that waited for its weapon, from the end of its wait, or a refusal
+/// at the end of its wait. A shot beyond the unit's AP is refused at once
+/// (`not_enough_ap`, COMBAT-06): its row is written then. [close] writes
+/// the shots still waiting.
 ///
 /// It reads the outcomes from the section's own stream: what the host
 /// sends the section, nothing more (decision 237).

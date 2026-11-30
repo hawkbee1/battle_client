@@ -3,7 +3,15 @@ import 'package:battle_client/src/pre_check/path_planner.dart';
 import 'package:battle_pathfinding/battle_pathfinding.dart' as nav;
 import 'package:battle_protocol/battle_protocol.dart';
 import 'package:battle_rules/battle_rules.dart'
-    show ApPool, MovementCost, Mover, TerrainData, UnitsData;
+    show
+        ApPool,
+        MoveRefusal,
+        Movement,
+        MovementCost,
+        MovementRefused,
+        Mover,
+        TerrainData,
+        UnitsData;
 import 'package:equatable/equatable.dart';
 
 /// {@template move_plan}
@@ -18,9 +26,9 @@ sealed class MovePlan extends Equatable {
 /// {@template move_preview}
 /// The move as the client would send it: the [cells] of its path (the order's
 /// `path`, which the host checks cell by cell), the [points] to draw, its AP
-/// [costAp] (COMBAT-03), when it [arrivesAt] on the battle clock, and how
-/// long of that is [apWait], the wait for AP the unit lacks (COMBAT-06,
-/// MAP-20).
+/// [costAp] (COMBAT-03), and when it [arrivesAt] on the battle clock. Only
+/// a move the unit's AP pay for is previewed: a longer one is refused
+/// (COMBAT-06, MAP-20, decision 245).
 /// {@endtemplate}
 final class MovePreview extends MovePlan {
   /// {@macro move_preview}
@@ -31,7 +39,6 @@ final class MovePreview extends MovePlan {
     required this.costAp,
     required this.lengthM,
     required this.arrivesAt,
-    required this.apWait,
   });
 
   /// Where the order goes, as the player chose it.
@@ -52,9 +59,6 @@ final class MovePreview extends MovePlan {
   /// The battle time the unit arrives.
   final Duration arrivesAt;
 
-  /// How much of the trip is waiting for AP; zero when the unit has them.
-  final Duration apWait;
-
   @override
   List<Object?> get props => [
     destination,
@@ -63,23 +67,26 @@ final class MovePreview extends MovePlan {
     costAp,
     lengthM,
     arrivesAt,
-    apWait,
   ];
 }
 
 /// {@template move_refused}
 /// The client expects the host to refuse the move, for [reason]: nothing is
-/// sent.
+/// sent. A move beyond the unit's AP keeps the [costAp] of its path, to show
+/// against the AP the unit has (COMBAT-06).
 /// {@endtemplate}
 final class MoveRefused extends MovePlan {
   /// {@macro move_refused}
-  const new(this.reason);
+  const new(this.reason, {this.costAp});
 
   /// Why.
   final PreCheckRefusal reason;
 
+  /// The AP the path costs, for a move refused for its AP; null otherwise.
+  final double? costAp;
+
   @override
-  List<Object?> get props => [reason];
+  List<Object?> get props => [reason, costAp];
 }
 
 /// {@template move_unplanned}
@@ -124,7 +131,9 @@ final class MovePreviewer {
   final TerrainData terrain;
 
   /// [unit] moves to [destination] at battle time [time] (COMBAT-03,
-  /// COMBAT-06, MAP-47, MAP-50). [seen] are the units its section sees.
+  /// COMBAT-06, MAP-47, MAP-50). [seen] are the units its section sees. A
+  /// path that costs more than the unit's AP now is refused, as the host
+  /// refuses it (MAP-20, decision 245).
   MovePlan preview({
     required UnitView unit,
     required Position destination,
@@ -165,14 +174,17 @@ final class MovePreviewer {
       start: time,
       path: planned.samples,
     );
-    if (movement == null) return const MoveRefused(PreCheckRefusal.noPath);
+    final Duration arrivesAt;
+    switch (movement) {
+      case MovementRefused(reason: MoveRefusal.notEnoughAp):
+        return MoveRefused(PreCheckRefusal.notEnoughAp, costAp: planned.cost);
+      case MovementRefused(reason: MoveRefusal.impassable):
+        return const MoveRefused(PreCheckRefusal.noPath);
+      case Movement(arrivesAt: final at):
+        arrivesAt = at;
+    }
     final lengthM = [for (final sample in planned.samples) sample.lengthM]
         .fold<double>(0, (sum, length) => sum + length);
-    final walking = Duration(
-      microseconds: (lengthM / mover.speedMps * Duration.microsecondsPerSecond)
-          .round(),
-    );
-    final trip = movement.arrivesAt - time;
     return MovePreview(
       destination: destination,
       cells: [
@@ -189,8 +201,7 @@ final class MovePreviewer {
       ],
       costAp: planned.cost,
       lengthM: lengthM,
-      arrivesAt: movement.arrivesAt,
-      apWait: trip > walking ? trip - walking : Duration.zero,
+      arrivesAt: arrivesAt,
     );
   }
 

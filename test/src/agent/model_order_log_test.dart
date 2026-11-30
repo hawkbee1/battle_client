@@ -145,8 +145,25 @@ void main() {
       );
     });
 
-    test('a shot that waits for AP gets the outcome of its unit first shot '
-        'after its wait, or the refusal at the end of its wait', () {
+    test("COMBAT-06 a shot beyond the unit's AP is logged refused at once", () {
+      withAgent(
+        [
+          {'unit': 'u1', 'action': 'fire', 'target': 'enemy-1'},
+        ],
+        () {
+          final decision = drive(async, agent.decide(), [
+            transport,
+          ], refuse: (order) => order is Fire ? 'not_enough_ap' : null)!;
+          log.record(decision);
+
+          expect(results(), {'$_commander fire': 'refused not_enough_ap'});
+        },
+      );
+    });
+
+    test('Q-CBT-41 a shot that waits for its weapon gets the outcome of its '
+        'unit first shot after its wait, or the refusal at the end of its '
+        'wait', () {
       withAgent(
         [
           {'unit': 'u1', 'action': 'fire', 'target': 'enemy-1'},

@@ -3,7 +3,14 @@ import 'dart:math' as math;
 import 'package:battle_client/src/held_view.dart';
 import 'package:battle_protocol/battle_protocol.dart';
 import 'package:battle_rules/battle_rules.dart'
-    show CombatData, SectionLevel, StorageSettings, UnitsData, WeaponType;
+    show
+        CaptureSettings,
+        CombatData,
+        SectionLevel,
+        StorageSettings,
+        UnitAction,
+        UnitsData,
+        WeaponType;
 import 'package:equatable/equatable.dart';
 
 /// Why the client expects the host to refuse an order. Every [code] is the
@@ -34,8 +41,9 @@ enum PreCheckRefusal {
   /// The magazine is empty: reload first (COMBAT-33).
   emptyMagazine('empty_magazine'),
 
-  /// A shot costs more AP than the pool can ever hold (COMBAT-06).
-  costAboveApMax('cost_above_ap_max'),
+  /// The order costs more AP than the unit has now (COMBAT-06, decision
+  /// 245): a shot, a deploy or a move.
+  notEnoughAp('not_enough_ap'),
 
   /// The unit's type may not use that weapon type (COMBAT-26).
   notAllowed('not_allowed'),
@@ -84,7 +92,16 @@ enum PreCheckRefusal {
   carriesUnits('carries_units'),
 
   /// The unit's recall runs already (HQ-32).
-  alreadyRecalled('already_recalled');
+  alreadyRecalled('already_recalled'),
+
+  /// The unit's type does not list the action (UNIT-38).
+  notInActions('not_in_actions'),
+
+  /// The unit is outside the relic's capture radius (RELIC-05).
+  outsideRadius('outside_radius'),
+
+  /// The relic is the unit's team's already.
+  alreadyOwned('already_owned');
 
   new(this.code);
 
@@ -102,19 +119,15 @@ sealed class PreChecked extends Equatable {
 }
 
 /// {@template pre_check_passed}
-/// The client sees nothing against the order. A shot that needs more AP than
-/// the unit has waits for them and is never refused for it (COMBAT-06):
-/// [apWait] is how long.
+/// The client sees nothing against the order. It may still wait for its
+/// weapon (rate of fire, reload), never for AP (Q-CBT-41).
 /// {@endtemplate}
 final class PreCheckPassed extends PreChecked {
   /// {@macro pre_check_passed}
-  const new({this.apWait = Duration.zero});
-
-  /// How long the order waits for AP; zero when the unit has enough now.
-  final Duration apWait;
+  const new();
 
   @override
-  List<Object?> get props => [apWait];
+  List<Object?> get props => [];
 }
 
 /// {@template pre_check_refused}
@@ -225,7 +238,12 @@ final class SectionCapacity extends Equatable {
 /// {@endtemplate}
 final class OrderPreCheck {
   /// {@macro order_pre_check}
-  const new({required this.combat, required this.units, required this.storage});
+  const new({
+    required this.combat,
+    required this.units,
+    required this.storage,
+    required this.capture,
+  });
 
   /// The weapons (`combat.yaml`).
   final CombatData combat;
@@ -237,6 +255,10 @@ final class OrderPreCheck {
   /// which a unit is stored at once and swaps its weapon (HQ-31, COMBAT-28),
   /// the recall time, the deploy cost and the radius an enemy blocks.
   final StorageSettings storage;
+
+  /// The capture numbers (`capture` of `battle.yaml`): the radius and the AP
+  /// a unit adds to its team's pot (RELIC-05, RELIC-09).
+  final CaptureSettings capture;
 
   /// How close to its storage place a unit swaps its weapon, in metres.
   double get storeRadiusM => storage.storeRadiusM;
@@ -363,21 +385,39 @@ final class OrderPreCheck {
     return _paid(private.ap, weapon.apPerShot, time);
   }
 
-  /// A payment of [cost] AP from [ap] at [time]: refused when the pool can
-  /// never hold it, else passed, with the wait for the AP it lacks
-  /// (COMBAT-06).
-  PreChecked _paid(ApView ap, double cost, Duration time) {
-    if (cost > ap.max) {
-      return const PreCheckRefused(PreCheckRefusal.costAboveApMax);
+  /// A payment of [cost] AP from [ap] at [time]: refused when the unit has
+  /// fewer now, as the host refuses it (COMBAT-06, decision 245).
+  PreChecked _paid(ApView ap, double cost, Duration time) =>
+      apAt(ap, time) < cost
+      ? const PreCheckRefused(PreCheckRefusal.notEnoughAp)
+      : const PreCheckPassed();
+
+  /// [unit] adds `contribution_ap` to its team's capture pot of [relic] at
+  /// battle time [time] (RELIC-05), in the host's order of refusals: a relic
+  /// its team owns, a type that does not list `capture` (UNIT-38), a unit
+  /// outside the radius, then the AP it has (COMBAT-06, decision 245). An
+  /// enemy in the radius and a full pot are the host's to say.
+  PreChecked contributeToCapture({
+    required UnitView unit,
+    required RelicView relic,
+    required Duration time,
+  }) {
+    if (!_onField(unit)) {
+      return const PreCheckRefused(PreCheckRefusal.notOnField);
     }
-    final missing = cost - apAt(ap, time);
-    if (missing <= 0) return const PreCheckPassed();
-    return PreCheckPassed(
-      apWait: Duration(
-        microseconds: (missing / ap.perHour * Duration.microsecondsPerHour)
-            .round(),
-      ),
-    );
+    if (relic.owner == unit.team) {
+      return const PreCheckRefused(PreCheckRefusal.alreadyOwned);
+    }
+    final type = units.unitTypes[unit.unitType];
+    // A unit type this client does not know: the host decides.
+    if (type == null) return const PreCheckPassed();
+    if (!type.actions.contains(UnitAction.capture)) {
+      return const PreCheckRefused(PreCheckRefusal.notInActions);
+    }
+    if (_distanceM(unit.position!, relic.position) > capture.radiusM) {
+      return const PreCheckRefused(PreCheckRefusal.outsideRadius);
+    }
+    return _paid(unit.private!.ap, capture.contributionAp, time);
   }
 
   /// [unit] stored at once, or recalled from afar (HQ-31, HQ-32, HQ-49).
@@ -418,7 +458,8 @@ final class OrderPreCheck {
   /// `deploy_block_radius_m` of the portal blocks it (HQ-36, HQ-39). An
   /// enemy the section does not see blocks it all the same: the host's
   /// refusal then shows, and the client gives no clue before (decision 237).
-  /// Like any paid action it waits for the AP it lacks (COMBAT-06).
+  /// Like any paid action it is refused when the unit has fewer AP than it
+  /// costs (COMBAT-06, decision 245).
   ///
   /// With the section's own [section] and [owned] units, a unit is deployed
   /// only while the section has room on the field for one more (UNIT-39,

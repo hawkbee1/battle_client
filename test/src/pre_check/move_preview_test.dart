@@ -47,6 +47,7 @@ UnitView _unit(
   int cy = 0,
   Position? at,
   double ap = 30,
+  double apMax = 30,
   double perHour = 1,
   bool flying = false,
   UnitPlace place = UnitPlace.deployed,
@@ -67,7 +68,7 @@ UnitView _unit(
       ? UnitPrivate(
           sightRangeM: 60,
           place: place,
-          ap: ApView(value: ap, at: _now, perHour: perHour, max: 30),
+          ap: ApView(value: ap, at: _now, perHour: perHour, max: apMax),
           morale: 50,
           rounds: 10,
           xpEarned: 0,
@@ -116,7 +117,6 @@ void main() {
         expect(move.costAp, closeTo(20, 1e-9));
         expect(move.lengthM, closeTo(20, 1e-9));
         expect(move.arrivesAt, _now + const Duration(seconds: 4));
-        expect(move.apWait, Duration.zero);
         expect(move.destination, _at(2, 0));
       });
 
@@ -183,7 +183,11 @@ void main() {
           const MoveRefused(PreCheckRefusal.noPath),
         );
         final across = ready(
-          preview(previewer(bridged), _unit('u-1'), _at(4, 0)),
+          preview(
+            previewer(bridged),
+            _unit('u-1', ap: 50, apMax: 50),
+            _at(4, 0),
+          ),
         );
         // 30 m of grass and the 10 m of the deck at the road's 0.7.
         expect(across.costAp, closeTo(30 + 10 * 0.7, 1e-6));
@@ -224,7 +228,7 @@ void main() {
         final move = ready(
           preview(
             previewer(_map(['g w g', 'g g g', 'g g g'])),
-            _unit('u-1'),
+            _unit('u-1', ap: 50, apMax: 50),
             _at(2, 0),
           ),
         );
@@ -324,43 +328,45 @@ void main() {
     });
 
     group('COMBAT-06 the AP', () {
-      test('a move that costs more AP than the unit holds shows the wait at '
-          'the recovery delay', () {
-        final map = previewer(_map(['g g g g g g']));
-        final tired = _unit('u-1', ap: 5);
+      test(
+        "COMBAT-06 refuses a move beyond the unit's AP, keeping its cost",
+        () {
+          final map = previewer(_map(['g g g g g g']));
 
-        final slow = ready(preview(map, tired, _at(4, 0)));
+          // 40 m of grass at 1 AP a metre.
+          expect(
+            preview(map, _unit('u-1', ap: 39.9, apMax: 50), _at(4, 0)),
+            const MoveRefused(PreCheckRefusal.notEnoughAp, costAp: 40),
+          );
+          final paid = ready(
+            preview(map, _unit('u-1', ap: 40, apMax: 50), _at(4, 0)),
+          );
+          expect(paid.costAp, closeTo(40, 1e-9));
+          expect(paid.arrivesAt, _now + const Duration(seconds: 8));
+        },
+      );
 
-        // 40 AP for 5 held: the unit walks 5 m, then as fast as its AP come
-        // back (1 AP an hour).
-        expect(slow.costAp, closeTo(40, 1e-9));
-        expect(slow.apWait, greaterThan(const Duration(hours: 30)));
-        final walking = Duration(seconds: (slow.lengthM / 5).round());
-        expect(slow.arrivesAt - _now, slow.apWait + walking);
-        final quick = ready(
-          preview(map, _unit('u-1', ap: 5, perHour: 3600), _at(4, 0)),
+      test('MAP-20 a unit with no AP left does not move, not even a metre '
+          'at the recovery rate', () {
+        expect(
+          preview(previewer(_map(['g g'])), _unit('u-1', ap: 0), _at(1, 0)),
+          const MoveRefused(PreCheckRefusal.notEnoughAp, costAp: 10),
         );
-        expect(quick.apWait, lessThan(const Duration(minutes: 2)));
-        expect(quick.apWait, greaterThan(Duration.zero));
       });
 
-      test('MAP-20 the preview prices what the rules core prices: the same '
-          'arrival as MovementCost.move for the path', () {
+      test('MAP-20 the preview prices what the rules core prices', () {
         final map = previewer(_map(['g m g g g']));
-        final move = ready(preview(map, _unit('u-1', ap: 12), _at(4, 0)));
         final type = units.unitTypes['soldier']!;
         final samples = [
           const PathSample(terrainType: 'grass', slopeDegrees: 0, lengthM: 5),
           const PathSample(terrainType: 'mud', slopeDegrees: 0, lengthM: 10),
           const PathSample(terrainType: 'grass', slopeDegrees: 0, lengthM: 25),
         ];
-        final pool = _unit('u-1', ap: 12).private!.ap;
+        final direct = MovementCost(terrain).ofPath(Mover.unit(type), samples)!;
 
-        final direct = MovementCost(terrain).ofPath(Mover.unit(type), samples);
-
-        expect(direct, closeTo(move.costAp, 1e-9));
-        expect(pool.value, 12);
-        expect(move.arrivesAt, greaterThan(_now + const Duration(seconds: 8)));
+        final refused =
+            preview(map, _unit('u-1', ap: 12), _at(4, 0)) as MoveRefused;
+        expect(refused.costAp, closeTo(direct, 1e-9));
       });
     });
 

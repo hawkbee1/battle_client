@@ -6,8 +6,8 @@ import 'package:battle_protocol/battle_protocol.dart';
 /// The AP of [ap] at battle time [time] (COMBAT-02): AP recovers at its
 /// constant rate from its last value up to its maximum, so the client shows
 /// it between updates without the host (stack decision 8). Before the
-/// value's time (a payment that waits for its AP dates the pool ahead), it
-/// is what the pool can spare then, never below 0.
+/// value's time (a pool an older host dated ahead), it is what the pool can
+/// spare then, never below 0.
 double apAt(ApView ap, Duration time) {
   final hours = (time - ap.at).inMicroseconds / Duration.microsecondsPerHour;
   return hours < 0

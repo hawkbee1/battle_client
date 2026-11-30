@@ -13,6 +13,7 @@ export 'src/adapters/ollama_model.dart';
 export 'src/adapters/system_clock.dart';
 export 'src/adapters/web_socket_transport.dart';
 export 'src/agent/model_agent.dart';
+export 'src/agent/model_order_log.dart';
 export 'src/agent/model_rounds.dart';
 export 'src/agent/model_view.dart';
 export 'src/agent/nearest_enemy.dart';

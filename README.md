@@ -16,7 +16,7 @@ The **client side of a connection to a Battle Team host**: Battle Team is a 3D, 
     --appwrite http://localhost/v1 --battle <battle ID>
   ```
 
-- **`ModelAgent`**: an AI player whose orders come from a language model, through the `OrderModel` port (`OllamaModel` is its adapter). It shows the model its section's view as text (`ModelView`), with each unit's waiting orders and its team's capture pots, and short ids for long ones. Then it sends the orders the model answers in JSON. `ModelRounds` makes several agents take turns, all of a team together, and the team that decides first changes every round.
+- **`ModelAgent`**: an AI player whose orders come from a language model, through the `OrderModel` port (`OllamaModel` is its adapter). It shows the model its section's view as text (`ModelView`), with each unit's waiting orders and its team's capture pots, and short ids for long ones. Then it sends the orders the model answers in JSON. `ModelRounds` makes several agents take turns, all of a team together, and the team that decides first changes every round. `ModelOrderLog` writes the AI-tuning log, one row per order: datetime, section, unit, action, result, model, time spent and the order, with the host's ids. An accepted shot's row waits for what the section sees of it: hit, missed, or refused at the end of its wait.
 
 The client checks nothing: the host checks every order. The order pre-check with `battle_rules` comes in M7.
 

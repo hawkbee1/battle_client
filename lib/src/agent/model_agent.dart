@@ -29,7 +29,8 @@ final class ModelOrder {
 }
 
 /// {@template model_decision}
-/// One decision of a [ModelAgent], made at [at]: the [view] its model read,
+/// One decision of a [ModelAgent], made at [at], [battleTime] in battle
+/// time: the [view] its model read,
 /// the model's [answer] after [elapsed], or the [error] it gave instead,
 /// and its [orders]. [reinforced] tells that the section had no unit on
 /// the field and bought its starting units again first.
@@ -38,6 +39,7 @@ final class ModelDecision {
   /// {@macro model_decision}
   const new({
     required this.at,
+    required this.battleTime,
     required this.view,
     required this.elapsed,
     this.answer,
@@ -48,6 +50,9 @@ final class ModelDecision {
 
   /// The wall time it started.
   final DateTime at;
+
+  /// The battle time it started.
+  final Duration battleTime;
 
   /// What the model read.
   final String view;
@@ -148,11 +153,12 @@ final class ModelAgent {
     );
     final reinforced = !onField && startingUnits.isNotEmpty;
     if (reinforced) await deploy();
+    final battleTime = client.battleTime!;
     final text = view.text(
       client.view,
       sectionId: seat.sectionId,
       team: seat.team,
-      now: client.battleTime!,
+      now: battleTime,
       last: List.of(_last),
     );
     final at = clock.now();
@@ -162,6 +168,7 @@ final class ModelAgent {
     } on Object catch (error) {
       return ModelDecision(
         at: at,
+        battleTime: battleTime,
         view: text,
         elapsed: clock.now().difference(at),
         error: error,
@@ -189,6 +196,7 @@ final class ModelAgent {
     }
     return ModelDecision(
       at: at,
+      battleTime: battleTime,
       view: text,
       elapsed: elapsed,
       answer: answer,

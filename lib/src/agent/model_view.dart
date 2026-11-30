@@ -105,7 +105,7 @@ final class ModelView {
     final radius = rules.captureRadiusM.round();
     return '''
 You command one section in Battle Team, a real-time battle between two teams on a ${_size()} map. You are team $team; other players may command more sections of your team.
-Goal: capture the relics and destroy enemy units. A unit spends AP to move (about 1 AP a metre on foot) and to fire; AP come back every second. A move longer than the unit's AP is fine: once its AP run out, it goes on at 1 m a second. So send units straight where they should go, for example to a relic, and give a new order only when the situation changes.
+Goal: capture the relics and destroy enemy units. A unit spends AP to move (about 1 AP a metre on foot) and to fire; AP come back every second. An order that costs more AP than the unit has is refused, a move as well: a move longer than the unit's AP is refused, and the unit stays. So send a unit at most as far as its AP pay for, toward where it should go, for example a relic, and send it on once its AP have come back.
 Answer with JSON only: {"orders": [...]}, at most one order per unit. Each order is one of:
 - {"unit": "<your unit id>", "action": "move", "x": <metres>, "y": <metres>}
 - {"unit": "<your unit id>", "action": "fire", "target": "<enemy unit id>"}
@@ -113,7 +113,7 @@ Answer with JSON only: {"orders": [...]}, at most one order per unit. Each order
 - {"unit": "<your unit id>", "action": "reload"}
 - {"unit": "<your unit id>", "action": "wait"}
 A moving unit is shown at its destination, for you and for the enemy, until it arrives.
-An accepted order may wait for the unit's AP: the view lists it under "waiting" with when it runs. Don't send it again; send "wait" for that unit, or another order.
+An accepted shot may wait for the unit's weapon (rate of fire, reload), never for AP: the view lists it under "waiting" with when it runs. Don't send it again; send "wait" for that unit, or another order.
 Capturing a relic: a unit within $radius m of it adds AP to your team's pot with each capture order. Once the pot is full, the relic is yours after ${_duration(rules.captureDuration)} with no enemy within $radius m. An enemy within $radius m blocks the capture and empties the pot: clear the enemies near a relic first, or pick another relic. The view shows your team's pot on each relic: while no enemy is near, give a capture order with every unit at the relic until the pot is full, then hold the relic until it is yours.
 Use only ids from the view. Read the answers to your last orders: a refused order says why.''';
   }

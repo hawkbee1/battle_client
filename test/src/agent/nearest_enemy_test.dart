@@ -180,5 +180,60 @@ void main() {
         unawaited(subscription.cancel());
       });
     });
+
+    test('COMBAT-06 a unit refused for its AP rests until it has recovered '
+        'one more AP', () {
+      fakeAsync((async) {
+        final transport = FakeTransport();
+        final client = BattleClient(
+          battleId: 'b-1',
+          transport: transport,
+          address: (_) async => Uri.parse('ws://h/v1/socket'),
+          credential: () async => const Credential.apiKey('btk_x'),
+          clock: FakeClock(async),
+          random: Random(1),
+        );
+        final agent = NearestEnemyAgent(client);
+        final subscription = agent.start();
+        client.start();
+        async.flushMicrotasks();
+        // 1 AP, 4 more an hour: one more AP in 15 minutes.
+        const tired = UnitPrivate(
+          sightRangeM: 60,
+          place: UnitPlace.deployed,
+          ap: ApView(value: 1, at: Duration.zero, perHour: 4, max: 30),
+          morale: 1,
+          rounds: 10,
+          xpEarned: 0,
+          xpUnspent: 0,
+        );
+        transport.last
+          ..deliver(
+            const SignInAccepted(
+              accountId: 'a-1',
+              sectionId: 's-1',
+              team: 'team-1',
+              battleTime: Duration.zero,
+            ),
+          )
+          ..deliver(_view([_own('a', 0, private: tired), _unit('enemy', 50)]));
+        async.flushMicrotasks();
+        final [first] = transport.last.commands;
+        transport.last.deliver(
+          CommandRefused(requestId: first.requestId, reason: 'not_enough_ap'),
+        );
+        async.flushMicrotasks();
+
+        transport.last.deliver(const TickUpdate(at: Duration(minutes: 14)));
+        async.flushMicrotasks();
+        expect(transport.last.commands, hasLength(1), reason: 'it rests');
+
+        transport.last.deliver(const TickUpdate(at: Duration(minutes: 15)));
+        async.flushMicrotasks();
+        expect(transport.last.commands, hasLength(2));
+        expect(agent.answers.single.$2.refusal, 'not_enough_ap');
+        unawaited(subscription.cancel());
+      });
+    });
   });
 }

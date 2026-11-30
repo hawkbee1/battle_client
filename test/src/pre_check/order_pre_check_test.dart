@@ -178,20 +178,19 @@ void main() {
         );
       });
 
-      test('COMBAT-06 a shot without the AP waits for them, not refused', () {
-        // The rifle costs 2 AP; the unit has 0.5 and regains 1 an hour: it
-        // waits 1.5 h.
+      test("COMBAT-06 refuses a shot beyond the unit's AP", () {
+        // The rifle costs 2 AP; the unit has 0.5.
         expect(
           check.fire(
             shooter: unit('u-1', ap: 0.5),
             target: enemy(),
             time: _now,
           ),
-          const PreCheckPassed(apWait: Duration(hours: 1, minutes: 30)),
+          const PreCheckRefused(PreCheckRefusal.notEnoughAp),
         );
       });
 
-      test('COMBAT-06 the AP regained since the update count', () {
+      test('COMBAT-06 accepts the shot once the AP have recovered', () {
         // 0.5 AP at hour 1 and 1.5 h later it is 2.0: nothing to wait for.
         expect(
           check.fire(
@@ -210,7 +209,7 @@ void main() {
           final shooter = unit('u-1', weapon: 'anti_tank', apMax: 5);
           expect(
             check.fire(shooter: shooter, target: enemy(), time: _now),
-            const PreCheckRefused(PreCheckRefusal.costAboveApMax),
+            const PreCheckRefused(PreCheckRefusal.notEnoughAp),
           );
         },
       );
@@ -484,15 +483,12 @@ void main() {
 
     test('results compare by what they say', () {
       expect(
-        const PreCheckPassed(apWait: Duration(seconds: 1)),
-        isNot(const PreCheckPassed()),
+        const PreCheckPassed(),
+        isNot(const PreCheckRefused(PreCheckRefusal.noWeapon)),
       );
       // Built at run time, so that they are two objects, not one constant.
-      final wait = Duration(seconds: int.parse('1'));
-      expect(
-        PreCheckPassed(apWait: wait).hashCode,
-        PreCheckPassed(apWait: wait).hashCode,
-      );
+      // ignore: prefer_const_constructors
+      expect(PreCheckPassed().hashCode, PreCheckPassed().hashCode);
       final reason = PreCheckRefusal.values.byName('noWeapon');
       expect(
         PreCheckRefused(reason).hashCode,
@@ -643,13 +639,13 @@ void main() {
         );
       });
 
-      test('HQ-33 a unit short of the deploy AP waits for them', () {
-        // 4 AP at 1 AP an hour: 6 AP short, 6 hours.
+      test('HQ-33 COMBAT-06 a unit short of the deploy AP is refused', () {
+        // 4 AP of the 10 it costs.
         expect(
           deploy(unit('u-1', place: UnitPlace.stored, ap: 4)),
-          const PreCheckPassed(apWait: Duration(hours: 6)),
+          const PreCheckRefused(PreCheckRefusal.notEnoughAp),
         );
-        // A recovered pool does not wait, an hour later.
+        // A recovered pool deploys, an hour later.
         expect(
           deploy(
             unit('u-1', place: UnitPlace.stored, ap: 9),
@@ -662,7 +658,7 @@ void main() {
       test('HQ-33 a pool that never holds deploy_ap refuses', () {
         expect(
           deploy(unit('u-1', place: UnitPlace.stored, ap: 5, apMax: 5)),
-          const PreCheckRefused(PreCheckRefusal.costAboveApMax),
+          const PreCheckRefused(PreCheckRefusal.notEnoughAp),
         );
       });
 

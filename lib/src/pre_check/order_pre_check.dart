@@ -34,8 +34,9 @@ enum PreCheckRefusal {
   /// The magazine is empty: reload first (COMBAT-33).
   emptyMagazine('empty_magazine'),
 
-  /// A shot costs more AP than the pool can ever hold (COMBAT-06).
-  costAboveApMax('cost_above_ap_max'),
+  /// The order costs more AP than the unit has now (COMBAT-06, decision
+  /// 245): a shot, a deploy or a move.
+  notEnoughAp('not_enough_ap'),
 
   /// The unit's type may not use that weapon type (COMBAT-26).
   notAllowed('not_allowed'),
@@ -102,19 +103,15 @@ sealed class PreChecked extends Equatable {
 }
 
 /// {@template pre_check_passed}
-/// The client sees nothing against the order. A shot that needs more AP than
-/// the unit has waits for them and is never refused for it (COMBAT-06):
-/// [apWait] is how long.
+/// The client sees nothing against the order. It may still wait for its
+/// weapon (rate of fire, reload), never for AP (Q-CBT-41).
 /// {@endtemplate}
 final class PreCheckPassed extends PreChecked {
   /// {@macro pre_check_passed}
-  const new({this.apWait = Duration.zero});
-
-  /// How long the order waits for AP; zero when the unit has enough now.
-  final Duration apWait;
+  const new();
 
   @override
-  List<Object?> get props => [apWait];
+  List<Object?> get props => [];
 }
 
 /// {@template pre_check_refused}
@@ -363,22 +360,12 @@ final class OrderPreCheck {
     return _paid(private.ap, weapon.apPerShot, time);
   }
 
-  /// A payment of [cost] AP from [ap] at [time]: refused when the pool can
-  /// never hold it, else passed, with the wait for the AP it lacks
-  /// (COMBAT-06).
-  PreChecked _paid(ApView ap, double cost, Duration time) {
-    if (cost > ap.max) {
-      return const PreCheckRefused(PreCheckRefusal.costAboveApMax);
-    }
-    final missing = cost - apAt(ap, time);
-    if (missing <= 0) return const PreCheckPassed();
-    return PreCheckPassed(
-      apWait: Duration(
-        microseconds: (missing / ap.perHour * Duration.microsecondsPerHour)
-            .round(),
-      ),
-    );
-  }
+  /// A payment of [cost] AP from [ap] at [time]: refused when the unit has
+  /// fewer now, as the host refuses it (COMBAT-06, decision 245).
+  PreChecked _paid(ApView ap, double cost, Duration time) =>
+      apAt(ap, time) < cost
+      ? const PreCheckRefused(PreCheckRefusal.notEnoughAp)
+      : const PreCheckPassed();
 
   /// [unit] stored at once, or recalled from afar (HQ-31, HQ-32, HQ-49).
   /// [portal] is the position of its storage place when the section sees
@@ -418,7 +405,8 @@ final class OrderPreCheck {
   /// `deploy_block_radius_m` of the portal blocks it (HQ-36, HQ-39). An
   /// enemy the section does not see blocks it all the same: the host's
   /// refusal then shows, and the client gives no clue before (decision 237).
-  /// Like any paid action it waits for the AP it lacks (COMBAT-06).
+  /// Like any paid action it is refused when the unit has fewer AP than it
+  /// costs (COMBAT-06, decision 245).
   ///
   /// With the section's own [section] and [owned] units, a unit is deployed
   /// only while the section has room on the field for one more (UNIT-39,

@@ -3,7 +3,14 @@ import 'dart:math' as math;
 import 'package:battle_client/src/held_view.dart';
 import 'package:battle_protocol/battle_protocol.dart';
 import 'package:battle_rules/battle_rules.dart'
-    show CombatData, SectionLevel, StorageSettings, UnitsData, WeaponType;
+    show
+        CaptureSettings,
+        CombatData,
+        SectionLevel,
+        StorageSettings,
+        UnitAction,
+        UnitsData,
+        WeaponType;
 import 'package:equatable/equatable.dart';
 
 /// Why the client expects the host to refuse an order. Every [code] is the
@@ -85,7 +92,16 @@ enum PreCheckRefusal {
   carriesUnits('carries_units'),
 
   /// The unit's recall runs already (HQ-32).
-  alreadyRecalled('already_recalled');
+  alreadyRecalled('already_recalled'),
+
+  /// The unit's type does not list the action (UNIT-38).
+  notInActions('not_in_actions'),
+
+  /// The unit is outside the relic's capture radius (RELIC-05).
+  outsideRadius('outside_radius'),
+
+  /// The relic is the unit's team's already.
+  alreadyOwned('already_owned');
 
   new(this.code);
 
@@ -222,7 +238,12 @@ final class SectionCapacity extends Equatable {
 /// {@endtemplate}
 final class OrderPreCheck {
   /// {@macro order_pre_check}
-  const new({required this.combat, required this.units, required this.storage});
+  const new({
+    required this.combat,
+    required this.units,
+    required this.storage,
+    required this.capture,
+  });
 
   /// The weapons (`combat.yaml`).
   final CombatData combat;
@@ -234,6 +255,10 @@ final class OrderPreCheck {
   /// which a unit is stored at once and swaps its weapon (HQ-31, COMBAT-28),
   /// the recall time, the deploy cost and the radius an enemy blocks.
   final StorageSettings storage;
+
+  /// The capture numbers (`capture` of `battle.yaml`): the radius and the AP
+  /// a unit adds to its team's pot (RELIC-05, RELIC-09).
+  final CaptureSettings capture;
 
   /// How close to its storage place a unit swaps its weapon, in metres.
   double get storeRadiusM => storage.storeRadiusM;
@@ -366,6 +391,34 @@ final class OrderPreCheck {
       apAt(ap, time) < cost
       ? const PreCheckRefused(PreCheckRefusal.notEnoughAp)
       : const PreCheckPassed();
+
+  /// [unit] adds `contribution_ap` to its team's capture pot of [relic] at
+  /// battle time [time] (RELIC-05), in the host's order of refusals: a relic
+  /// its team owns, a type that does not list `capture` (UNIT-38), a unit
+  /// outside the radius, then the AP it has (COMBAT-06, decision 245). An
+  /// enemy in the radius and a full pot are the host's to say.
+  PreChecked contributeToCapture({
+    required UnitView unit,
+    required RelicView relic,
+    required Duration time,
+  }) {
+    if (!_onField(unit)) {
+      return const PreCheckRefused(PreCheckRefusal.notOnField);
+    }
+    if (relic.owner == unit.team) {
+      return const PreCheckRefused(PreCheckRefusal.alreadyOwned);
+    }
+    final type = units.unitTypes[unit.unitType];
+    // A unit type this client does not know: the host decides.
+    if (type == null) return const PreCheckPassed();
+    if (!type.actions.contains(UnitAction.capture)) {
+      return const PreCheckRefused(PreCheckRefusal.notInActions);
+    }
+    if (_distanceM(unit.position!, relic.position) > capture.radiusM) {
+      return const PreCheckRefused(PreCheckRefusal.outsideRadius);
+    }
+    return _paid(unit.private!.ap, capture.contributionAp, time);
+  }
 
   /// [unit] stored at once, or recalled from afar (HQ-31, HQ-32, HQ-49).
   /// [portal] is the position of its storage place when the section sees

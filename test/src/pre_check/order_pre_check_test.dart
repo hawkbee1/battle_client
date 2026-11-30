@@ -73,10 +73,12 @@ void main() {
   late OrderPreCheck check;
 
   setUpAll(() {
+    final settings = BattleSettings.parse(_plan('battle.yaml'));
     check = OrderPreCheck(
       combat: CombatData.parse(_plan('combat.yaml')),
       units: UnitsData.parse(_plan('units.yaml')),
-      storage: BattleSettings.parse(_plan('battle.yaml')).storage,
+      storage: settings.storage,
+      capture: settings.capture,
     );
   });
 
@@ -808,6 +810,62 @@ void main() {
           ),
           const PreCheckPassed(),
         );
+      });
+    });
+
+    group('capture', () {
+      RelicView relic({String? owner}) => RelicView(
+        relicId: 'relic-1',
+        position: Position.metres(100 + check.capture.radiusM, 100, 0),
+        owner: owner,
+      );
+
+      PreChecked contribute(UnitView unit, {RelicView? at}) => check
+          .contributeToCapture(unit: unit, relic: at ?? relic(), time: _now);
+
+      test('RELIC-05 a unit within the radius with the AP adds to the pot', () {
+        expect(contribute(unit('u-1')), const PreCheckPassed());
+      });
+
+      test("COMBAT-06 refuses a contribution beyond the unit's AP", () {
+        final short = check.capture.contributionAp - 0.5;
+
+        expect(
+          contribute(unit('u-1', ap: short)),
+          const PreCheckRefused(PreCheckRefusal.notEnoughAp),
+        );
+      });
+
+      test('RELIC-05 a unit outside the radius is refused', () {
+        expect(
+          contribute(unit('u-1', x: 99)),
+          const PreCheckRefused(PreCheckRefusal.outsideRadius),
+        );
+      });
+
+      test('UNIT-38 a type that does not list capture is refused', () {
+        expect(
+          contribute(unit('u-1', type: 'radio')),
+          const PreCheckRefused(PreCheckRefusal.notInActions),
+        );
+      });
+
+      test(
+        "a relic of the unit's team and a unit off the field are refused",
+        () {
+          expect(
+            contribute(unit('u-1'), at: relic(owner: 'blue')),
+            const PreCheckRefused(PreCheckRefusal.alreadyOwned),
+          );
+          expect(
+            contribute(unit('u-1', place: UnitPlace.stored)),
+            const PreCheckRefused(PreCheckRefusal.notOnField),
+          );
+        },
+      );
+
+      test('a unit type this client does not know is left to the host', () {
+        expect(contribute(unit('u-1', type: 'ufo')), const PreCheckPassed());
       });
     });
 

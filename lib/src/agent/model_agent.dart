@@ -1,0 +1,259 @@
+import 'dart:async';
+
+import 'package:battle_client/src/agent/model_view.dart';
+import 'package:battle_client/src/agent/order_model.dart';
+import 'package:battle_client/src/battle_client.dart';
+import 'package:battle_client/src/ports/clock.dart';
+import 'package:battle_protocol/battle_protocol.dart';
+
+/// {@template model_order}
+/// One order a model gave: [given] as it wrote it, the [order] built from
+/// it and the host's [answer], or why it was not sent ([invalid]). An
+/// order sent and not answered in time has neither an answer nor a reason.
+/// {@endtemplate}
+final class ModelOrder {
+  /// {@macro model_order}
+  const new({required this.given, this.order, this.answer, this.invalid});
+
+  /// The order as the model wrote it.
+  final Map<String, Object?> given;
+
+  /// The order sent.
+  final Order? order;
+
+  /// The host's answer.
+  final CommandAnswer? answer;
+
+  /// Why it was not sent.
+  final String? invalid;
+}
+
+/// {@template model_decision}
+/// One decision of a [ModelAgent], made at [at]: the [view] its model read,
+/// the model's [answer] after [elapsed], or the [error] it gave instead,
+/// and its [orders]. [reinforced] tells that the section had no unit on
+/// the field and bought its starting units again first.
+/// {@endtemplate}
+final class ModelDecision {
+  /// {@macro model_decision}
+  const new({
+    required this.at,
+    required this.view,
+    required this.elapsed,
+    this.answer,
+    this.error,
+    this.orders = const [],
+    this.reinforced = false,
+  });
+
+  /// The wall time it started.
+  final DateTime at;
+
+  /// What the model read.
+  final String view;
+
+  /// The time the model took.
+  final Duration elapsed;
+
+  /// The model's answer.
+  final ModelAnswer? answer;
+
+  /// What the model failed with instead.
+  final Object? error;
+
+  /// The orders it gave.
+  final List<ModelOrder> orders;
+
+  /// Whether the section bought its starting units again first.
+  final bool reinforced;
+}
+
+/// {@template model_agent}
+/// An AI player whose orders come from a language model (next-devs
+/// item 4), ported from soul's night trials of 2026-11-29: each [decide]
+/// shows the model its section's view as text ([ModelView]) and sends the
+/// orders it answers in JSON, with short unit ids mapped back to the
+/// host's. A unit's waiting orders and the answers to its last orders are
+/// in the next view.
+///
+/// It checks nothing the host checks (stack decision 8): it only drops
+/// what names no unit of its section, no relic, or no place.
+/// {@endtemplate}
+final class ModelAgent {
+  /// {@macro model_agent}
+  new({
+    required this.client,
+    required this.model,
+    required ModelRules rules,
+    required this.clock,
+    this.startingUnits = const [],
+    this.maxOrders = 8,
+    this.answerTimeout = const Duration(seconds: 15),
+  }) : view = ModelView(rules: rules, ids: ShortIds());
+
+  /// Its client.
+  final BattleClient client;
+
+  /// Its model.
+  final OrderModel model;
+
+  /// What it shows its model.
+  final ModelView view;
+
+  /// Its wall clock.
+  final Clock clock;
+
+  /// The unit types it buys, then deploys, whenever its section has no
+  /// unit on the field.
+  final List<String> startingUnits;
+
+  /// The most orders it sends from one answer.
+  final int maxOrders;
+
+  /// How long it waits for the host's answer to an order.
+  final Duration answerTimeout;
+
+  final _last = <String>[];
+
+  /// Its team; null before its client signs in.
+  String? get team => client.seat?.team;
+
+  /// Buys [startingUnits], then deploys every unit its section stores.
+  Future<void> deploy() async {
+    for (final type in startingUnits) {
+      await _send(BuyUnit(unitType: type), 'buy $type');
+    }
+    final sectionId = client.seat!.sectionId;
+    for (final unit in client.view.units.values.toList()) {
+      if (unit.sectionId == sectionId &&
+          unit.private?.place == UnitPlace.stored) {
+        await _send(
+          Deploy(unitId: unit.unitId),
+          'deploy ${view.ids.short(unit.unitId)}',
+        );
+      }
+    }
+  }
+
+  /// Asks its model for orders and sends them; null while its client is
+  /// not signed in.
+  Future<ModelDecision?> decide() async {
+    final seat = client.seat;
+    if (client.status != ClientStatus.signedIn || seat == null) return null;
+    final onField = client.view.units.values.any(
+      (unit) =>
+          unit.sectionId == seat.sectionId &&
+          unit.hp > 0 &&
+          unit.private?.place == UnitPlace.deployed,
+    );
+    final reinforced = !onField && startingUnits.isNotEmpty;
+    if (reinforced) await deploy();
+    final text = view.text(
+      client.view,
+      sectionId: seat.sectionId,
+      team: seat.team,
+      now: client.battleTime!,
+      last: List.of(_last),
+    );
+    final at = clock.now();
+    final ModelAnswer answer;
+    try {
+      answer = await model.orders(view.system(seat.team), text);
+    } on Object catch (error) {
+      return ModelDecision(
+        at: at,
+        view: text,
+        elapsed: clock.now().difference(at),
+        error: error,
+        reinforced: reinforced,
+      );
+    }
+    final elapsed = clock.now().difference(at);
+    _last.clear();
+    final orders = <ModelOrder>[];
+    for (final given in answer.orders.take(maxOrders)) {
+      if (given['action'] == 'wait') continue;
+      final (order, invalid) = _build(given, seat.sectionId);
+      if (order == null) {
+        _last.add('${_describe(given)}: not sent, $invalid');
+        orders.add(ModelOrder(given: given, invalid: invalid));
+        continue;
+      }
+      orders.add(
+        ModelOrder(
+          given: given,
+          order: order,
+          answer: await _send(order, _describe(given)),
+        ),
+      );
+    }
+    return ModelDecision(
+      at: at,
+      view: text,
+      elapsed: elapsed,
+      answer: answer,
+      orders: orders,
+      reinforced: reinforced,
+    );
+  }
+
+  /// Sends [order], described as [text] in the next view; null when the
+  /// host does not answer in time.
+  Future<CommandAnswer?> _send(Order order, String text) async {
+    try {
+      final answer = await client.send(order).timeout(answerTimeout);
+      _last.add(
+        '$text: ${answer.accepted ? 'accepted' : 'refused ${answer.refusal}'}',
+      );
+      return answer;
+    } on TimeoutException {
+      _last.add('$text: no answer');
+      return null;
+    }
+  }
+
+  (Order?, String?) _build(Map<String, Object?> given, String sectionId) {
+    final name = given['unit'];
+    final unit = name is String ? client.view.units[view.ids.long(name)] : null;
+    if (unit == null || unit.sectionId != sectionId) {
+      return (null, 'no unit $name in your section');
+    }
+    final target = given['target'];
+    switch (given['action']) {
+      case 'move':
+        final x = given['x'];
+        final y = given['y'];
+        if (x is! num || y is! num) return (null, 'move without x and y');
+        final z = unit.position?.z ?? 0;
+        return (
+          Move(
+            unitId: unit.unitId,
+            to: Position.metres(x.toDouble(), y.toDouble(), z),
+          ),
+          null,
+        );
+      case 'fire':
+        if (target is! String) return (null, 'fire without a target');
+        return (
+          Fire(unitId: unit.unitId, targetId: view.ids.long(target)),
+          null,
+        );
+      case 'capture':
+        if (target is! String || !client.view.relics.containsKey(target)) {
+          return (null, 'no relic $target');
+        }
+        return (Capture(unitId: unit.unitId, relicId: target), null);
+      case 'reload':
+        return (Reload(unitId: unit.unitId), null);
+      default:
+        return (null, 'unknown action ${given['action']}');
+    }
+  }
+
+  static String _describe(Map<String, Object?> given) => [
+    given['unit'],
+    given['action'],
+    if (given['x'] != null) '(${given['x']}, ${given['y']})',
+    if (given['target'] != null) given['target'],
+  ].join(' ');
+}

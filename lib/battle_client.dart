@@ -9,9 +9,14 @@
 library;
 
 export 'src/adapters/appwrite_host_finder.dart';
+export 'src/adapters/ollama_model.dart';
 export 'src/adapters/system_clock.dart';
 export 'src/adapters/web_socket_transport.dart';
+export 'src/agent/model_agent.dart';
+export 'src/agent/model_rounds.dart';
+export 'src/agent/model_view.dart';
 export 'src/agent/nearest_enemy.dart';
+export 'src/agent/order_model.dart';
 export 'src/backoff.dart';
 export 'src/battle_client.dart';
 export 'src/credential.dart';

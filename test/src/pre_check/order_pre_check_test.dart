@@ -130,8 +130,8 @@ void main() {
       });
 
       test('COMBAT-25 a weapon that cannot hit flying refuses a flier', () {
-        // Artillery has an airborne factor of 0; the rifle's is 0.2.
-        final gun = unit('u-1', type: 'artillery', weapon: 'artillery');
+        // The mortar has an airborne factor of 0; the rifle's is 0.2.
+        final gun = unit('u-1', type: 'mortar', weapon: 'mortar');
         expect(
           check.fire(shooter: gun, target: enemy(flying: true), time: _now),
           const PreCheckRefused(PreCheckRefusal.cannotHitFlying),
@@ -233,13 +233,13 @@ void main() {
     });
 
     group('fire at a position', () {
-      final gun = unit('u-1', type: 'artillery', weapon: 'artillery');
+      final gun = unit('u-1', type: 'mortar', weapon: 'mortar');
 
       test('COMBAT-12 indirect fire aims at a ground position in range', () {
         expect(
           check.fireAtPosition(
             shooter: gun,
-            target: Position.metres(100 + 1000, 100, 0),
+            target: Position.metres(100 + 700, 100, 0),
             time: _now,
           ),
           const PreCheckPassed(),
@@ -250,7 +250,7 @@ void main() {
         expect(
           check.fireAtPosition(
             shooter: gun,
-            target: Position.metres(100 + 1201, 100, 0),
+            target: Position.metres(100 + 801, 100, 0),
             time: _now,
           ),
           const PreCheckRefused(PreCheckRefusal.outOfRange),
@@ -319,10 +319,10 @@ void main() {
         );
       });
 
-      test('decision 183 artillery does not fly: it is not aimed', () {
+      test('decision 183 a mortar does not fly: it is not aimed', () {
         expect(
           check.fireAimed(
-            shooter: unit('u-1', type: 'artillery', weapon: 'artillery'),
+            shooter: unit('u-1', type: 'mortar', weapon: 'mortar'),
             time: _now,
           ),
           const PreCheckRefused(PreCheckRefusal.notAimed),
@@ -420,8 +420,8 @@ void main() {
         expect(
           check.swap(
             unit: unit('u-1'),
-            weapon: 'artillery',
-            stored: const ['artillery'],
+            weapon: 'mortar',
+            stored: const ['mortar'],
             storage: hq,
           ),
           const PreCheckRefused(PreCheckRefusal.notAllowed),
@@ -453,12 +453,12 @@ void main() {
       });
 
       test('COMBAT-26 lists the spare weapons the unit type may use', () {
-        // A soldier uses rifles and machine guns, not artillery.
+        // A soldier uses rifles and machine guns, not mortars.
         expect(
           check.swappable(unit('u-1'), const [
             'rifle',
             'machine_gun',
-            'artillery',
+            'mortar',
             'rifle',
           ]),
           ['machine_gun', 'rifle'],

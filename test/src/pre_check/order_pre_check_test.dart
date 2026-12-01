@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:battle_client/battle_client.dart';
 import 'package:battle_protocol/battle_protocol.dart';
 import 'package:battle_rules/battle_rules.dart'
-    show BattleSettings, CombatData, UnitsData;
+    show BattleSettings, CombatData, UnitAction, UnitsData;
 import 'package:test/test.dart';
 
 /// The plan's own files, read from the hawkbee checkout (stack decision 7).
@@ -375,6 +375,195 @@ void main() {
           const PreCheckRefused(PreCheckRefusal.notOnField),
         );
       });
+    });
+
+    group('shoot', () {
+      test('COMBAT-04 an armed unit with a round and the AP can shoot', () {
+        expect(
+          check.shoot(shooter: unit('u-1'), time: _now),
+          const PreCheckPassed(),
+        );
+      });
+
+      test("COMBAT-06 a shot beyond the unit's AP is refused", () {
+        final short = check.weaponType('rifle')!.apPerShot - 0.5;
+
+        expect(
+          check.shoot(
+            shooter: unit('u-1', ap: short),
+            time: _now,
+          ),
+          const PreCheckRefused(PreCheckRefusal.notEnoughAp),
+        );
+      });
+
+      test('COMBAT-33 an empty magazine is refused', () {
+        expect(
+          check.shoot(shooter: unit('u-1', rounds: 0), time: _now),
+          const PreCheckRefused(PreCheckRefusal.emptyMagazine),
+        );
+      });
+
+      test('COMBAT-13 a unit with no weapon, or off the field, is refused', () {
+        expect(
+          check.shoot(shooter: unit('u-1', weapon: null), time: _now),
+          const PreCheckRefused(PreCheckRefusal.noWeapon),
+        );
+        expect(
+          check.shoot(
+            shooter: unit('u-1', place: UnitPlace.stored),
+            time: _now,
+          ),
+          const PreCheckRefused(PreCheckRefusal.notOnField),
+        );
+      });
+
+      test('a weapon this client does not know is left to the host', () {
+        expect(
+          check.shoot(
+            shooter: unit('u-1', weapon: 'ray_gun'),
+            time: _now,
+          ),
+          const PreCheckPassed(),
+        );
+      });
+    });
+
+    group('act', () {
+      PreChecked act(UnitView unit, UnitAction action) =>
+          check.act(unit: unit, action: action, time: _now);
+
+      test('UNIT-38 a unit does the actions its type lists', () {
+        expect(act(unit('u-1'), UnitAction.capture), const PreCheckPassed());
+        expect(act(unit('u-1'), UnitAction.push), const PreCheckPassed());
+        expect(
+          act(unit('s-1', type: 'engineer'), UnitAction.repair),
+          const PreCheckPassed(),
+        );
+        expect(
+          act(unit('m-1', type: 'medic'), UnitAction.heal),
+          const PreCheckPassed(),
+        );
+        expect(
+          act(unit('s-1', type: 'scout'), UnitAction.observe),
+          const PreCheckPassed(),
+        );
+      });
+
+      test('UNIT-38 an action the type does not list is refused', () {
+        expect(
+          act(unit('u-1'), UnitAction.heal),
+          const PreCheckRefused(PreCheckRefusal.notInActions),
+        );
+        expect(
+          act(unit('r-1', type: 'radio'), UnitAction.capture),
+          const PreCheckRefused(PreCheckRefusal.notInActions),
+        );
+      });
+
+      test('UNIT-38 a unit off the field does nothing', () {
+        expect(
+          act(unit('u-1', place: UnitPlace.stored), UnitAction.capture),
+          const PreCheckRefused(PreCheckRefusal.notOnField),
+        );
+      });
+
+      test("COMBAT-06 an action beyond the unit's AP is refused", () {
+        final contribution = check.capture.contributionAp;
+        expect(
+          act(unit('u-1', ap: contribution - 0.5), UnitAction.capture),
+          const PreCheckRefused(PreCheckRefusal.notEnoughAp),
+        );
+        expect(
+          act(unit('u-1', ap: contribution), UnitAction.capture),
+          const PreCheckPassed(),
+        );
+        expect(
+          act(
+            unit('u-1', ap: check.combat.push.contributionAp - 0.5),
+            UnitAction.push,
+          ),
+          const PreCheckRefused(PreCheckRefusal.notEnoughAp),
+        );
+        expect(
+          act(
+            unit(
+              's-1',
+              type: 'engineer',
+              ap: check.combat.actions.repair.ap - 0.5,
+            ),
+            UnitAction.repair,
+          ),
+          const PreCheckRefused(PreCheckRefusal.notEnoughAp),
+        );
+        expect(
+          act(unit('m-1', type: 'medic', ap: 0), UnitAction.heal),
+          const PreCheckRefused(PreCheckRefusal.notEnoughAp),
+        );
+        expect(
+          act(unit('s-1', type: 'scout', ap: 0), UnitAction.observe),
+          const PreCheckRefused(PreCheckRefusal.notEnoughAp),
+        );
+      });
+
+      test('UNIT-33 a build costs what its structure does: only its state '
+          'is checked', () {
+        expect(
+          act(unit('s-1', type: 'engineer', ap: 0), UnitAction.build),
+          const PreCheckPassed(),
+        );
+      });
+
+      test('a unit type this client does not know is left to the host', () {
+        expect(
+          act(unit('u-1', type: 'ufo'), UnitAction.capture),
+          const PreCheckPassed(),
+        );
+      });
+    });
+
+    group('roleCostAp', () {
+      test('COMBAT-06 prices each role action from the plan data', () {
+        expect(
+          check.roleCostAp(unit('u-1'), UnitAction.capture),
+          check.capture.contributionAp,
+        );
+        expect(
+          check.roleCostAp(unit('u-1'), UnitAction.push),
+          check.combat.push.contributionAp,
+        );
+        expect(
+          check.roleCostAp(unit('s-1', type: 'engineer'), UnitAction.repair),
+          check.combat.actions.repair.ap,
+        );
+        expect(
+          check.roleCostAp(unit('m-1', type: 'medic'), UnitAction.heal),
+          check.units.unitTypes['medic']!.role.healAp,
+        );
+        expect(
+          check.roleCostAp(unit('s-1', type: 'scout'), UnitAction.observe),
+          check.units.unitTypes['scout']!.role.observe!.ap,
+        );
+      });
+
+      test('a build, or a type this client does not know, has no price', () {
+        expect(check.roleCostAp(unit('u-1'), UnitAction.build), isNull);
+        expect(
+          check.roleCostAp(unit('u-1', type: 'ufo'), UnitAction.heal),
+          isNull,
+        );
+        expect(
+          check.roleCostAp(unit('u-1', type: 'ufo'), UnitAction.observe),
+          isNull,
+        );
+      });
+    });
+
+    test('distanceM is the horizontal distance, height apart', () {
+      expect(
+        check.distanceM(Position.metres(0, 0, 0), Position.metres(3, 4, 12)),
+        5,
+      );
     });
 
     group('swap', () {

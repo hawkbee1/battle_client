@@ -16,10 +16,12 @@ import 'package:battle_rules/battle_rules.dart'
 
 /// {@template ground_sight}
 /// The ground a unit sees, for display (M7 Issue 9, MAP-26 to MAP-35,
-/// decision 235): `battle_rules`' [Vision], the host's own code, over the
-/// battle's map, with the sight line the host makes (`World.sightLine`):
-/// from the top of the observer's hit volume to the ground, where a hill, a
-/// building or a mountain between blocks it and a wood conceals.
+/// decisions 235 and 246): `battle_rules`' [Vision], the host's own code,
+/// over the battle's map, with the sight line the host makes
+/// (`World.sightLine`): from the top of the observer's hit volume to a
+/// soldier's height above the ground (`vision.ground_target_height_m`),
+/// where a hill, a building or a mountain between blocks it and a wood
+/// conceals.
 ///
 /// It starts from the map as built; [withWorld] applies the delta layer the
 /// host sent (MAP-06 to MAP-10): the walls built, the trees and buildings
@@ -163,9 +165,9 @@ final class GroundSight {
 
   /// The index (`y × width + x`) of the ground cells [from] sees: its own
   /// and every cell within its effective vision with nothing blocking the
-  /// line. [heightM] is the top of the observer's hit volume above its
-  /// feet, [rangeM] its sight range before weather and terrain
-  /// (`UnitPrivate.sightRangeM`).
+  /// line to `vision.ground_target_height_m` above it. [heightM] is the top
+  /// of the observer's hit volume above its feet, [rangeM] its sight range
+  /// before weather and terrain (`UnitPrivate.sightRangeM`).
   ///
   /// The same decision as the host's `FogOfWar.seesGround` for each cell:
   /// the line of [sightLine] and the range of [Vision.sees], read from flat
@@ -251,8 +253,10 @@ final class GroundSight {
     final eyesZ = _pointZ(from, flying: flying);
     // Where [sightLine] starts its line: the top of the observer's hit
     // volume over its cell, flying or not (a flyer's line has no cell
-    // between to rise above it).
+    // between to rise above it). It ends a soldier's height above the
+    // ground of the cell (decision 246).
     final lineFromZ = observer.height + heightM;
+    final lineAboveM = rules.groundTargetHeightM;
     // The cells to walk, in columns and rows from the observer: those
     // within reach, of the shadow's box if any.
     final north = math.max(-reach, shadow?.north ?? -reach);
@@ -290,7 +294,7 @@ final class GroundSight {
                 x,
                 y,
                 fromZ: lineFromZ,
-                toZ: toZ,
+                toZ: toZ + lineAboveM,
                 lengthM: distanceM,
               );
         if (forestM == null) continue;

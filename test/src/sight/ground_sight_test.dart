@@ -120,6 +120,14 @@ void main() {
       expect(seenColumns(sight), {0, 1, 2, 3});
     });
 
+    test('MAP-26 decision 246 a bump lower than a soldier hides no ground '
+        "behind it: the line ends a soldier's height above the ground", () {
+      final sight = sightOver(_row('gggggggg', heights: '0 0 0 1 0 0 0 0'));
+
+      expect(terrain.vision.groundTargetHeightM, 1.8);
+      expect(seenColumns(sight), {0, 1, 2, 3, 4, 5, 6, 7});
+    });
+
     test('MAP-26 a building blocks the line behind it; its own cell is '
         'lit', () {
       final sight = sightOver(_row('ggbggggg'));
@@ -292,10 +300,11 @@ void main() {
     });
 
     group('seenFrom says what the rule says of every cell', () {
-      // The rule itself: `Vision.sees` on the sight line to each cell of the
-      // map, row by row. `seenFrom` reads flat arrays of the map and leaves a
-      // line at the first cell that blocks it, so that a sight of 300 m on
-      // cells of 2 m is fast; it must give the same cells, in the same order.
+      // The rule itself: `Vision.sees` on the sight line to a soldier's
+      // height above each cell of the map (decision 246), row by row.
+      // `seenFrom` reads flat arrays of the map and leaves a line at the
+      // first cell that blocks it, so that a sight of 300 m on cells of 2 m
+      // is fast; it must give the same cells, in the same order.
       List<int> byTheRule(
         GroundSight sight,
         nav.CellRef from, {
@@ -313,6 +322,7 @@ void main() {
                 nav.CellRef(x, y),
                 fromFlying: flying,
                 fromHeightM: eyes,
+                toHeightM: terrain.vision.groundTargetHeightM,
               ),
             ))
               y * sight.width + x,

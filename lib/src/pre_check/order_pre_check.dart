@@ -26,6 +26,10 @@ enum PreCheckRefusal {
   /// The target is not in the section's view (COMBAT-11).
   targetNotSeen('target_not_seen'),
 
+  /// The target is of the shooter's own team: a fire order aims at enemies
+  /// only (decision 247).
+  targetIsFriendly('target_is_friendly'),
+
   /// The weapon cannot hit a flying target (COMBAT-25).
   cannotHitFlying('cannot_hit_flying'),
 
@@ -268,7 +272,8 @@ final class OrderPreCheck {
   WeaponType? weaponType(String? id) => combat.weaponTypes[id];
 
   /// [shooter] fires at [target], a unit of the section's view, at battle time
-  /// [time] (COMBAT-11).
+  /// [time] (COMBAT-11): an enemy, never a unit of its own team (decision
+  /// 247).
   PreChecked fire({
     required UnitView shooter,
     required UnitView? target,
@@ -279,6 +284,9 @@ final class OrderPreCheck {
     final at = target?.position;
     if (target == null || at == null) {
       return const PreCheckRefused(PreCheckRefusal.targetNotSeen);
+    }
+    if (target.team == shooter.team) {
+      return const PreCheckRefused(PreCheckRefusal.targetIsFriendly);
     }
     final weapon = weaponType(shooter.weapon);
     // A weapon this client does not know: the host decides.

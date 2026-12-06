@@ -98,6 +98,28 @@ void main() {
         );
       });
 
+      test('decision 247 a unit of its own team is never a target', () {
+        // Another section's unit, of the same team: an ally.
+        final ally = UnitView(
+          unitId: 'g-1',
+          unitType: 'soldier',
+          sectionId: 's-green',
+          team: 'blue',
+          hp: 100,
+          maxHp: 100,
+          position: Position.metres(120, 100, 0),
+          weapon: 'rifle',
+        );
+        expect(
+          check.fire(shooter: unit('u-1'), target: ally, time: _now),
+          const PreCheckRefused(PreCheckRefusal.targetIsFriendly),
+        );
+        expect(
+          check.fire(shooter: unit('u-1'), target: unit('u-2'), time: _now),
+          const PreCheckRefused(PreCheckRefusal.targetIsFriendly),
+        );
+      });
+
       test('COMBAT-11 a unit that is not on the field is no target', () {
         final stored = unit('r-1', place: UnitPlace.stored);
         expect(

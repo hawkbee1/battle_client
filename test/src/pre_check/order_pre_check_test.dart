@@ -254,6 +254,62 @@ void main() {
       });
     });
 
+    group('fire at an HQ', () {
+      HqView hq({String team = 'red', double x = 200}) => HqView(
+        team: team,
+        position: Position.metres(x, 100, 0),
+        hp: 1000,
+        maxHp: 1000,
+      );
+
+      test('COMBAT-15 an enemy HQ within range is a target', () {
+        expect(
+          check.fireAtHq(shooter: unit('u-1'), hq: hq(), time: _now),
+          const PreCheckPassed(),
+        );
+      });
+
+      test('decision 247 the own team HQ is never a target', () {
+        expect(
+          check.fireAtHq(
+            shooter: unit('u-1'),
+            hq: hq(team: 'blue'),
+            time: _now,
+          ),
+          const PreCheckRefused(PreCheckRefusal.targetIsFriendly),
+        );
+      });
+
+      test('COMBAT-11 an HQ beyond the weapon range is out of range', () {
+        expect(
+          check.fireAtHq(shooter: unit('u-1'), hq: hq(x: 501), time: _now),
+          const PreCheckRefused(PreCheckRefusal.outOfRange),
+        );
+      });
+
+      test('COMBAT-13 a unit with no weapon cannot fire at it', () {
+        expect(
+          check.fireAtHq(
+            shooter: unit('u-1', type: 'radio', weapon: null),
+            hq: hq(),
+            time: _now,
+          ),
+          const PreCheckRefused(PreCheckRefusal.noWeapon),
+        );
+      });
+
+      test('a weapon this client does not know is left to the host', () {
+        expect(
+          check.fireAtHq(
+            shooter: unit('u-1', weapon: 'death_ray'),
+            hq: hq(x: 5000),
+            time: _now,
+          ),
+          const PreCheckPassed(),
+        );
+      });
+    });
+
     group('fire at a position', () {
       final gun = unit('u-1', type: 'mortar', weapon: 'mortar');
 

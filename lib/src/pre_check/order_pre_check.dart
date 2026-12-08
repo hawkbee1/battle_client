@@ -300,6 +300,27 @@ final class OrderPreCheck {
     return _shot(shooter, weapon, time);
   }
 
+  /// [shooter] fires at the HQ [hq], one the section sees (COMBAT-11,
+  /// COMBAT-15): never its own team's (decision 247).
+  PreChecked fireAtHq({
+    required UnitView shooter,
+    required HqView hq,
+    required Duration time,
+  }) {
+    final early = _armed(shooter);
+    if (early != null) return early;
+    if (hq.team == shooter.team) {
+      return const PreCheckRefused(PreCheckRefusal.targetIsFriendly);
+    }
+    final weapon = weaponType(shooter.weapon);
+    // A weapon this client does not know: the host decides.
+    if (weapon == null) return const PreCheckPassed();
+    if (_distanceM(shooter.position!, hq.position) > weapon.rangeM) {
+      return const PreCheckRefused(PreCheckRefusal.outOfRange);
+    }
+    return _shot(shooter, weapon, time);
+  }
+
   /// [shooter] fires at the ground position [target]: indirect fire or the
   /// explosive charge (COMBAT-12, COMBAT-55).
   PreChecked fireAtPosition({

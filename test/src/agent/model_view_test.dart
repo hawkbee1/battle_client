@@ -125,8 +125,8 @@ void main() {
               10,
               20,
               type: 'commander',
+              movingUntil: _now + const Duration(seconds: 40),
               private: privateOf(
-                movingUntil: _now + const Duration(seconds: 40),
                 busyUntil: _now + const Duration(seconds: 6),
                 waiting: [
                   WaitingOrder(

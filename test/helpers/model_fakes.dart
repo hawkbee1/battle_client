@@ -57,7 +57,6 @@ ModelAnswer answerOf(List<Map<String, Object?>> orders) =>
 UnitPrivate privateOf({
   UnitPlace place = UnitPlace.deployed,
   List<WaitingOrder> waiting = const [],
-  Duration? movingUntil,
   Duration? busyUntil,
 }) => UnitPrivate(
   sightRangeM: 60,
@@ -68,7 +67,6 @@ UnitPrivate privateOf({
   xpEarned: 0,
   xpUnspent: 0,
   waiting: waiting,
-  movingUntil: movingUntil,
   busyUntil: busyUntil,
 );
 
@@ -83,6 +81,7 @@ UnitView unitAt(
   UnitPrivate? private,
   bool onField = true,
   double hp = 100,
+  Duration? movingUntil,
 }) => UnitView(
   unitId: id,
   unitType: type,
@@ -91,6 +90,7 @@ UnitView unitAt(
   hp: hp,
   maxHp: 100,
   position: onField ? Position.metres(x, y, 2) : null,
+  movingUntil: movingUntil,
   weapon: 'rifle',
   private: private,
 );

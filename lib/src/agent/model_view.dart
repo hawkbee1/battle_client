@@ -215,7 +215,7 @@ Use only ids from the view. Read the answers to your last orders: a refused orde
         'AP ${_ap(private.ap, now)}/${private.ap.max.round()}',
       'weapon ${unit.weapon ?? 'none'}',
       if (private != null) 'rounds ${private.rounds}',
-      if (_after(private?.movingUntil, now) case final s?)
+      if (_after(private == null ? null : unit.movingUntil, now) case final s?)
         'MOVING there, arrives in $s s',
       if (_after(private?.busyUntil, now) case final s?) 'busy for $s s',
       if (waiting.isNotEmpty) 'waiting: ${waiting.join('; ')}',

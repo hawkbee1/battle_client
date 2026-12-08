@@ -416,6 +416,50 @@ void main() {
       });
     });
 
+    test('decision 249 asks for a page of the log when signed in, and gets '
+        'the host answer; the request fails when the socket is lost', () {
+      fakeAsync((async) {
+        final h = _Harness(async);
+        LogReply? notSignedIn = const LogReply(from: 0, total: 0, lines: '');
+        h.client.requestLog().then((reply) => notSignedIn = reply);
+        h.signIn();
+        LogReply? answer;
+        var lost = false;
+        h.client.requestLog(from: 4).then((reply) => answer = reply);
+        async.flushMicrotasks();
+        const reply = LogReply(from: 4, total: 5, lines: 'x');
+        h.socket.deliver(reply);
+        async.flushMicrotasks();
+        h.client.requestLog().then((reply) => lost = reply == null);
+        async.flushMicrotasks();
+        h.socket.drop();
+        async.flushMicrotasks();
+
+        expect(notSignedIn, isNull);
+        expect(h.socket.sent.whereType<LogRequest>().map((r) => r.from), [
+          4,
+          0,
+        ]);
+        expect(answer, reply);
+        expect(lost, isTrue);
+        expect(h.messages, contains(reply));
+      });
+    });
+
+    test('decision 249 fails a pending log request when it stops', () {
+      fakeAsync((async) {
+        final h = _Harness(async)..signIn();
+        var failed = false;
+        h.client.requestLog().then((reply) => failed = reply == null);
+        async.flushMicrotasks();
+
+        h.client.close();
+        async.flushMicrotasks();
+
+        expect(failed, isTrue);
+      });
+    });
+
     group('reconnection', () {
       test('waits longer after each failed attempt, up to its maximum, and '
           'from the start again once signed in', () {

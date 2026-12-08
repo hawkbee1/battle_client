@@ -139,6 +139,7 @@ final class HeldView {
           CommandAccepted() ||
           CommandRefused() ||
           RelicAlert() ||
+          LogReply() ||
           Goodbye():
         break;
     }

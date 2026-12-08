@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:battle_client/src/adapters/appwrite_host_finder.dart';
@@ -271,6 +272,26 @@ final class BattleClient {
     if (_status == ClientStatus.signedIn) _send(const ResyncRequest());
   }
 
+  /// Asks the host for a page of the section's battle log from the line
+  /// [from] on (decision 249); the answer, or null when the client is not
+  /// signed in or loses its socket before the host answers.
+  Future<LogReply?> requestLog({int from = 0}) {
+    if (_status != ClientStatus.signedIn) return Future.value();
+    final answer = Completer<LogReply?>();
+    _logRequests.add(answer);
+    _send(LogRequest(from: from));
+    return answer.future;
+  }
+
+  final _logRequests = Queue<Completer<LogReply?>>();
+
+  void _dropLogRequests() {
+    for (final request in _logRequests) {
+      request.complete();
+    }
+    _logRequests.clear();
+  }
+
   /// Closes the socket and stops for good.
   Future<void> close() async {
     if (_status == ClientStatus.stopped) return;
@@ -286,6 +307,7 @@ final class BattleClient {
       _setStatus(ClientStatus.connecting);
       _log.info('connecting (attempt ${++attempts})');
       if (await _session()) attempt = 0;
+      _dropLogRequests();
       if (_status == ClientStatus.stopped) return;
       _setStatus(ClientStatus.waiting);
       final waited = _waited = Completer<void>();
@@ -419,6 +441,8 @@ final class BattleClient {
         _heard(at);
       case Roster() || ManagerNotice():
         break;
+      case LogReply():
+        _logRequests.removeFirst().complete(message);
       case CommandAccepted(:final requestId, :final seq):
         _log.info('command $requestId accepted');
         _answer(CommandAnswer(requestId: requestId, seq: seq));
@@ -468,6 +492,7 @@ final class BattleClient {
       );
     }
     _pending.clear();
+    _dropLogRequests();
     _stopped.complete();
     // After the message being handled, if any, has reached its listeners.
     scheduleMicrotask(() {

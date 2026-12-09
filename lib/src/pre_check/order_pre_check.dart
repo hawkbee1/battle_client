@@ -67,6 +67,10 @@ enum PreCheckRefusal {
   /// The section is under its full storage lock (HQ-35).
   sectionLocked('section_locked'),
 
+  /// The section's commander is not on the field: nothing is deployed or
+  /// bought (decision 250).
+  commanderNotDeployed('commander_not_deployed'),
+
   /// An enemy the section sees is near the storage place (HQ-36, HQ-39).
   blockedByEnemy('blocked_by_enemy'),
 
@@ -566,6 +570,10 @@ final class OrderPreCheck {
     if (private == null || private.place != UnitPlace.stored) {
       return const PreCheckRefused(PreCheckRefusal.notStored);
     }
+    if (units.unitTypes[unit.unitType]?.category != _commanderCategory &&
+        _commanderAway(owned)) {
+      return const PreCheckRefused(PreCheckRefusal.commanderNotDeployed);
+    }
     if (section != null && !_hasRoom(unit.unitType, section, owned)) {
       return const PreCheckRefused(PreCheckRefusal.noRoom);
     }
@@ -588,7 +596,8 @@ final class OrderPreCheck {
   /// ECO-05, HQ-46), in the host's order of refusals: no room (UNIT-39,
   /// UNIT-40, from the section's [owned] units and its XP), the lock
   /// (HQ-35), an enemy of another [team] [seen] near the [portal] (HQ-36), then
-  /// the money. The
+  /// the money. Before all, the section's commander must be on the field
+  /// (decision 250). The
   /// price is the roster's; no number of the plan is read here. Like
   /// [deploy], it cannot know an enemy the section does not see.
   PreChecked buyUnit({
@@ -600,6 +609,9 @@ final class OrderPreCheck {
     required Iterable<UnitView> seen,
     required Duration time,
   }) {
+    if (_commanderAway(owned)) {
+      return const PreCheckRefused(PreCheckRefusal.commanderNotDeployed);
+    }
     if (!_hasRoom(unit.unitType, section, owned)) {
       return const PreCheckRefused(PreCheckRefusal.noRoom);
     }
@@ -650,6 +662,18 @@ final class OrderPreCheck {
       storedMax: levels.maxUnits(level),
     );
   }
+
+  /// Whether the section's commander, among its [owned] units, is not on the
+  /// field (decision 250). One the client does not see counts as there: the
+  /// host's refusal then shows.
+  bool _commanderAway(Iterable<UnitView> owned) => owned.any(
+    (unit) =>
+        units.unitTypes[unit.unitType]?.category == _commanderCategory &&
+        unit.private != null &&
+        !_isActive(unit),
+  );
+
+  static const _commanderCategory = 'commander';
 
   static bool _isActive(UnitView unit) =>
       unit.private!.place == UnitPlace.deployed ||

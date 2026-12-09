@@ -1068,6 +1068,60 @@ void main() {
         });
       });
 
+      group('decision 250 the commander', () {
+        final stored = unit('u-1', place: UnitPlace.stored);
+
+        PreChecked deployWith(UnitView subject, List<UnitView> owned) =>
+            check.deploy(
+              unit: subject,
+              portal: _hq,
+              seen: const [],
+              time: _now,
+              owned: owned,
+            );
+
+        test('no unit deploys while he is stored', () {
+          for (final place in [UnitPlace.stored, UnitPlace.prisoner]) {
+            expect(
+              deployWith(stored, [
+                unit('c-1', type: 'commander', place: place),
+              ]),
+              const PreCheckRefused(PreCheckRefusal.commanderNotDeployed),
+              reason: place.name,
+            );
+          }
+        });
+
+        test('units deploy while he is on the field, deployed or carried', () {
+          for (final place in [UnitPlace.deployed, UnitPlace.carried]) {
+            expect(
+              deployWith(stored, [
+                unit('c-1', type: 'commander', place: place),
+              ]),
+              const PreCheckPassed(),
+              reason: place.name,
+            );
+          }
+        });
+
+        test('he deploys himself', () {
+          final commander = unit(
+            'c-1',
+            type: 'commander',
+            place: UnitPlace.stored,
+          );
+
+          expect(deployWith(commander, [commander]), const PreCheckPassed());
+        });
+
+        test(
+          'a commander the client does not see is for the host to refuse',
+          () {
+            expect(deployWith(stored, [stored]), const PreCheckPassed());
+          },
+        );
+      });
+
       test('HQ-39 a portal the section does not see blocks nothing here', () {
         expect(
           deploy(
@@ -1223,6 +1277,25 @@ void main() {
         seen: seen,
         time: _now,
       );
+
+      test('decision 250 nothing is bought while the commander is not on the '
+          'field', () {
+        final away = unit('c-1', type: 'commander', place: UnitPlace.stored);
+
+        expect(
+          buy(soldier, own: [away]),
+          const PreCheckRefused(PreCheckRefusal.commanderNotDeployed),
+        );
+        expect(
+          buy(soldier, own: [unit('c-1', type: 'commander')]),
+          const PreCheckPassed(),
+        );
+        // He is the first refusal, before the room and the money.
+        expect(
+          buy(soldier, own: [away], holding: section(money: 0)),
+          const PreCheckRefused(PreCheckRefusal.commanderNotDeployed),
+        );
+      });
 
       test('ECO-04 a section with the money and the room buys a unit', () {
         expect(buy(soldier), const PreCheckPassed());

@@ -123,14 +123,22 @@ final class ModelAgent {
   /// Its team; null before its client signs in.
   String? get team => client.seat?.team;
 
-  /// Buys [startingUnits], then deploys every unit its section stores.
+  /// Deploys its stored commander, buys [startingUnits], then deploys every
+  /// other unit its section stores: nothing is bought or deployed while the
+  /// commander is away (decision 250).
   Future<void> deploy() async {
+    await _deployStored(commander: true);
     for (final type in startingUnits) {
       await _send(BuyUnit(unitType: type), 'buy $type');
     }
+    await _deployStored(commander: false);
+  }
+
+  Future<void> _deployStored({required bool commander}) async {
     final sectionId = client.seat!.sectionId;
     for (final unit in client.view.units.values.toList()) {
       if (unit.sectionId == sectionId &&
+          (unit.unitType == 'commander') == commander &&
           unit.private?.place == UnitPlace.stored) {
         await _send(
           Deploy(unitId: unit.unitId),

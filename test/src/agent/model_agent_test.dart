@@ -242,8 +242,9 @@ void main() {
       });
     });
 
-    test('buys its starting units and deploys its stored ones when its '
-        'section has no unit on the field', () {
+    test('deploys its commander first, then buys its starting units and '
+        'deploys its other stored ones, when its section has no unit on '
+        'the field (decision 250)', () {
       fakeAsync((async) {
         final (client, transport) = signedIn(
           async,
@@ -252,6 +253,14 @@ void main() {
               'unit-1',
               0,
               0,
+              onField: false,
+              private: privateOf(place: UnitPlace.stored),
+            ),
+            unitAt(
+              _commander,
+              0,
+              0,
+              type: 'commander',
               onField: false,
               private: privateOf(place: UnitPlace.stored),
             ),
@@ -268,6 +277,7 @@ void main() {
 
         expect(decision.reinforced, isTrue);
         expect(transport.last.commands.map((sent) => sent.command.order), [
+          const Deploy(unitId: _commander),
           const BuyUnit(unitType: 'soldier'),
           const BuyUnit(unitType: 'scout'),
           const Deploy(unitId: 'unit-1'),

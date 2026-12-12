@@ -273,7 +273,8 @@ final class ModelAgent {
     if (unit == null || unit.sectionId != sectionId) {
       return (null, 'no unit $name in your section');
     }
-    final target = given['target'];
+    final named = given['target'];
+    final target = named is String ? named.trim().split(' ').first : named;
     switch (given['action']) {
       case 'move':
         final x = given['x'];

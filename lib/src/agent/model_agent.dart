@@ -266,8 +266,9 @@ final class ModelAgent {
 
   (Order?, String?) _build(Map<String, Object?> given, String sectionId) {
     final name = given['unit'];
+    // Some models copy the unit's line: "u1 commander" for u1.
     final unit = name is String
-        ? client.view.units[modelView.ids.long(name)]
+        ? client.view.units[modelView.ids.long(name.trim().split(' ').first)]
         : null;
     if (unit == null || unit.sectionId != sectionId) {
       return (null, 'no unit $name in your section');

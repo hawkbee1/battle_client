@@ -53,7 +53,7 @@ void main() {
         final model = ScriptedModel([
           answerOf([
             {'unit': 'u1', 'action': 'fire', 'target': 'u2'},
-            {'unit': 'unit-2', 'action': 'move', 'x': 10, 'y': 20.5},
+            {'unit': 'unit-2 soldier', 'action': 'move', 'x': 10, 'y': 20.5},
             {'unit': 'unit-2', 'action': 'capture', 'target': 'relic-1'},
             {'unit': 'unit-2', 'action': 'reload'},
             {'unit': 'unit-2', 'action': 'wait'},
@@ -89,7 +89,7 @@ void main() {
           model.read.last.$2,
           allOf(
             contains('- u1 fire u2: accepted'),
-            contains('- unit-2 move (10, 20.5): accepted'),
+            contains('- unit-2 soldier move (10, 20.5): accepted'),
             contains('- unit-2 capture relic-1: accepted'),
             contains('- unit-2 reload: refused full_magazine'),
           ),

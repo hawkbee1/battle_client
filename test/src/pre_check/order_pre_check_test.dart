@@ -924,6 +924,24 @@ void main() {
         );
       });
 
+      test('HQ-33 the commander deploys for no AP, with 0 AP', () {
+        expect(
+          deploy(
+            unit('c-1', type: 'commander', place: UnitPlace.stored, ap: 0),
+          ),
+          const PreCheckPassed(),
+        );
+        expect(check.deployCost('commander'), 0);
+        expect(check.deployCost('soldier'), 10);
+      });
+
+      test('HQ-33 a soldier with 9 AP is refused a deployment', () {
+        expect(
+          deploy(unit('u-1', place: UnitPlace.stored, ap: 9)),
+          const PreCheckRefused(PreCheckRefusal.notEnoughAp),
+        );
+      });
+
       test('HQ-33 a pool that never holds deploy_ap refuses', () {
         expect(
           deploy(unit('u-1', place: UnitPlace.stored, ap: 5, apMax: 5)),

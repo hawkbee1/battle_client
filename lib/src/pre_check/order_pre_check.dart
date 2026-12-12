@@ -541,12 +541,18 @@ final class OrderPreCheck {
     );
   }
 
+  /// The AP a unit of [unitType] pays to deploy: `deploy_ap`, none for the
+  /// commander (HQ-33, decision 257).
+  double deployCost(String unitType) =>
+      _isCommander(unitType) ? 0 : storage.deployAp;
+
   /// [unit], stored, deployed next to the storage place at [portal], for
-  /// `deploy_ap` (HQ-33). [lockedUntil] is the end of the section's lock
-  /// (HQ-35); [seen] the units its section sees, among which an enemy within
-  /// `deploy_block_radius_m` of the portal blocks it (HQ-36, HQ-39). An
-  /// enemy the section does not see blocks it all the same: the host's
-  /// refusal then shows, and the client gives no clue before (decision 237).
+  /// [deployCost] (HQ-33, decision 257). [lockedUntil] is the end of the
+  /// section's lock (HQ-35); [seen] the units its section sees, among which
+  /// an enemy within `deploy_block_radius_m` of the portal blocks it (HQ-36,
+  /// HQ-39). An enemy the section does not see blocks it all the same: the
+  /// host's refusal then shows, and the client gives no clue before
+  /// (decision 237).
   /// Like any paid action it is refused when the unit has fewer AP than it
   /// costs (COMBAT-06, decision 245).
   ///
@@ -571,8 +577,7 @@ final class OrderPreCheck {
     if (private == null || private.place != UnitPlace.stored) {
       return const PreCheckRefused(PreCheckRefusal.notStored);
     }
-    final isCommander =
-        units.unitTypes[unit.unitType]?.category == _commanderCategory;
+    final isCommander = _isCommander(unit.unitType);
     if (!isCommander && _commanderAway(owned)) {
       return const PreCheckRefused(PreCheckRefusal.commanderNotDeployed);
     }
@@ -593,7 +598,7 @@ final class OrderPreCheck {
         )) {
       return const PreCheckRefused(PreCheckRefusal.blockedByEnemy);
     }
-    return _paid(private.ap, storage.deployAp, time);
+    return _paid(private.ap, deployCost(unit.unitType), time);
   }
 
   /// The section buys the unit type [unit] of the host's `Roster` (ECO-04,
@@ -672,12 +677,13 @@ final class OrderPreCheck {
   /// host's refusal then shows.
   bool _commanderAway(Iterable<UnitView> owned) => owned.any(
     (unit) =>
-        units.unitTypes[unit.unitType]?.category == _commanderCategory &&
-        unit.private != null &&
-        !_isActive(unit),
+        _isCommander(unit.unitType) && unit.private != null && !_isActive(unit),
   );
 
   static const _commanderCategory = 'commander';
+
+  bool _isCommander(String unitType) =>
+      units.unitTypes[unitType]?.category == _commanderCategory;
 
   static bool _isActive(UnitView unit) =>
       unit.private!.place == UnitPlace.deployed ||

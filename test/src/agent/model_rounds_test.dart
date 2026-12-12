@@ -14,7 +14,6 @@ const _rules = ModelRules(
   mapWidthM: 1000,
   mapHeightM: 1000,
   captureRadiusM: 30,
-  captureDuration: Duration(minutes: 30),
 );
 
 void main() {

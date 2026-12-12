@@ -43,7 +43,6 @@ final class ModelRules {
     required this.mapWidthM,
     required this.mapHeightM,
     required this.captureRadiusM,
-    required this.captureDuration,
   });
 
   /// The map's width, west to east, in metres.
@@ -54,9 +53,6 @@ final class ModelRules {
 
   /// The capture radius (RELIC-09).
   final double captureRadiusM;
-
-  /// How long a capture lasts once its pot is full (RELIC-09).
-  final Duration captureDuration;
 }
 
 /// {@template model_view}
@@ -114,7 +110,7 @@ Answer with JSON only: {"orders": [...]}, at most one order per unit. Each order
 - {"unit": "<your unit id>", "action": "wait"}
 A moving unit is shown at its destination, for you and for the enemy, until it arrives.
 An accepted shot may wait for the unit's weapon (rate of fire, reload), never for AP: the view lists it under "waiting" with when it runs. Don't send it again; send "wait" for that unit, or another order.
-Capturing a relic: a unit within $radius m of it adds AP to your team's pot with each capture order. Once the pot is full, the relic is yours after ${_duration(rules.captureDuration)} with no enemy within $radius m. An enemy within $radius m blocks the capture and empties the pot: clear the enemies near a relic first, or pick another relic. The view shows your team's pot on each relic: while no enemy is near, give a capture order with every unit at the relic until the pot is full, then hold the relic until it is yours.
+Capturing a relic: a unit within $radius m of it adds AP to your team's pot with each capture order. The capture order that fills the pot makes the relic yours at once. An enemy within $radius m blocks the capture and empties the pot: clear the enemies near a relic first, or pick another relic. The view shows your team's pot on each relic: while no enemy is near, give a capture order with every unit at the relic until the pot is full.
 Use only ids from the view. Read the answers to your last orders: a refused order says why.''';
   }
 
@@ -166,7 +162,7 @@ Use only ids from the view. Read the answers to your last orders: a refused orde
       return '- ${relic.relicId} at ${_at(relic.position)}, owner '
           '${relic.owner ?? 'none'}, your units within $metres: '
           '${within(mine, relic.position)}, enemies seen within $metres: '
-          '$foes$blocked${_pot(relic.capture, now)}';
+          '$foes$blocked${_pot(relic.capture)}';
     }
 
     String enemyLine(UnitView enemy) =>
@@ -233,11 +229,8 @@ Use only ids from the view. Read the answers to your last orders: a refused orde
     _ => 'another order',
   };
 
-  String _pot(CaptureView? capture, Duration now) => switch (capture) {
+  String _pot(CaptureView? capture) => switch (capture) {
     null => '',
-    CaptureView(:final capturedAt?) =>
-      ', your pot is full: the relic is yours in '
-          '${_after(capturedAt, now) ?? 0} s',
     CaptureView(:final ap, :final potAp) =>
       ', your pot ${ap.round()}/${potAp.round()} AP',
   };
@@ -256,7 +249,3 @@ Use only ids from the view. Read the answers to your last orders: a refused orde
   static double _distance(Position a, Position b) =>
       sqrt(pow(a.x - b.x, 2) + pow(a.y - b.y, 2));
 }
-
-String _duration(Duration duration) => duration.inSeconds % 60 == 0
-    ? '${duration.inMinutes} minutes'
-    : '${duration.inSeconds} s';

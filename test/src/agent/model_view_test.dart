@@ -9,7 +9,6 @@ const _rules = ModelRules(
   mapWidthM: 3000,
   mapHeightM: 2000,
   captureRadiusM: 30,
-  captureDuration: Duration(minutes: 30),
 );
 const _commander = 'commander-0123456789abcdef0123456789abcdef';
 
@@ -47,34 +46,9 @@ void main() {
         expect(system, contains('You are team blue'));
         expect(system, contains('3000 x 2000 m map'));
         expect(system, contains('within 30 m'));
-        expect(system, contains('after 30 minutes'));
+        expect(system, contains('makes the relic yours at once'));
+        expect(system, isNot(contains('minutes')));
         expect(system, contains('"waiting"'));
-      });
-
-      test('gives a capture shorter than a minute in seconds', () {
-        final short = ModelView(
-          rules: const ModelRules(
-            mapWidthM: 1000,
-            mapHeightM: 1000,
-            captureRadiusM: 20,
-            captureDuration: Duration(seconds: 300),
-          ),
-          ids: ShortIds(),
-        );
-
-        expect(short.system('red'), contains('after 5 minutes'));
-        expect(
-          ModelView(
-            rules: const ModelRules(
-              mapWidthM: 1000,
-              mapHeightM: 1000,
-              captureRadiusM: 30,
-              captureDuration: Duration(seconds: 90),
-            ),
-            ids: ShortIds(),
-          ).system('red'),
-          contains('after 90 s'),
-        );
       });
     });
 
@@ -233,11 +207,7 @@ void main() {
                 relicId: 'relic-2',
                 position: Position.metres(2000, 1000, 0),
                 owner: 'red',
-                capture: CaptureView(
-                  ap: 50,
-                  potAp: 50,
-                  capturedAt: _now + const Duration(minutes: 2),
-                ),
+                capture: const CaptureView(ap: 45, potAp: 50),
               ),
               RelicView(relicId: 'relic-3', position: Position.metres(0, 0, 0)),
             ],
@@ -249,10 +219,9 @@ void main() {
             '- relic-1 at (1000, 1000), owner none, your units within 30 m: '
             '1, enemies seen within 30 m: 1 (capture blocked), your pot '
             '25/50 AP';
-        const full =
+        const almost =
             '- relic-2 at (2000, 1000), owner red, your units within 30 m: 0, '
-            'enemies seen within 30 m: 0, your pot is full: the relic is '
-            'yours in 120 s';
+            'enemies seen within 30 m: 0, your pot 45/50 AP';
         const none =
             '- relic-3 at (0, 0), owner none, your units within 30 m: 0, '
             'enemies seen within 30 m: 0';
@@ -260,7 +229,7 @@ void main() {
           lines,
           containsAll([
             filling,
-            full,
+            almost,
             none,
             'Your last orders and their answers:',
             '- a move (1, 2): accepted',

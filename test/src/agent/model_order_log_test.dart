@@ -14,7 +14,6 @@ const _rules = ModelRules(
   mapWidthM: 1000,
   mapHeightM: 1000,
   captureRadiusM: 30,
-  captureDuration: Duration(minutes: 30),
 );
 const _commander = 'commander-0123456789abcdef0123456789abcdef';
 

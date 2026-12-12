@@ -129,6 +129,43 @@ void main() {
       });
     });
 
+    test('halves a unit reach after a move refused for its AP and grows it '
+        'back after an accepted one', () {
+      fakeAsync((async) {
+        final (client, transport) = signedIn(
+          async,
+          view: viewOf([unitAt('unit-1', 0, 0, private: privateOf())]),
+        );
+        const far = {'unit': 'unit-1', 'action': 'move', 'x': 100, 'y': 0};
+        final model = ScriptedModel([
+          answerOf(const [far]),
+          answerOf(const [far]),
+          answerOf(const [far]),
+          answerOf(const [
+            {'unit': 'unit-1', 'action': 'reload'},
+          ]),
+        ]);
+        final agent = _agent(async, client, model);
+        var refuse = true;
+        double sentX() =>
+            (transport.last.commands.last.command.order as Move).to.x;
+
+        drive(async, agent.decide(), [
+          transport,
+        ], refuse: (order) => refuse ? 'not_enough_ap' : null);
+        expect(sentX(), 24);
+        refuse = false;
+        drive(async, agent.decide(), [transport], refuse: (_) => null);
+        expect(sentX(), 12);
+        drive(async, agent.decide(), [transport], refuse: (_) => null);
+        expect(sentX(), 15);
+        drive(async, agent.decide(), [
+          transport,
+        ], refuse: (_) => 'full_magazine');
+        expect(transport.last.commands.last.command.order, isA<Reload>());
+      });
+    });
+
     test('drops an order that names no unit of its section, no relic, no '
         'target or no place, and says why in its next view', () {
       fakeAsync((async) {

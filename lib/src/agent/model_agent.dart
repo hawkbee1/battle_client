@@ -124,8 +124,11 @@ final class ModelAgent {
   /// How far a move goes for each AP its unit has: a longer move is cut
   /// to that length toward its point, as the interface shows a unit how far
   /// it can go (decision 245). About 1 AP a metre on foot, more on rough
-  /// ground; null sends moves as given.
+  /// ground: a unit's share halves after a move refused for its AP and
+  /// grows back after an accepted one. Null sends moves as given.
   final double? metresPerAp;
+
+  final _reach = <String, double>{};
 
   final _last = <String>[];
 
@@ -211,7 +214,7 @@ final class ModelAgent {
         ModelOrder(
           given: given,
           order: order,
-          answer: await _send(order, _describe(given, order)),
+          answer: await _sendMove(order, _describe(given, order)),
         ),
       );
     }
@@ -224,6 +227,21 @@ final class ModelAgent {
       orders: orders,
       reinforced: reinforced,
     );
+  }
+
+  /// Sends [order] as [_send] does; a move's answer tunes its unit's reach.
+  Future<CommandAnswer?> _sendMove(Order order, String text) async {
+    final answer = await _send(order, text);
+    final perAp = metresPerAp;
+    if (order case Move(:final unitId) when perAp != null && answer != null) {
+      final reach = _reach[unitId] ?? perAp;
+      _reach[unitId] = answer.accepted
+          ? min(perAp, reach * 1.25)
+          : answer.refusal == 'not_enough_ap'
+          ? max(perAp / 64, reach / 2)
+          : reach;
+    }
+    return answer;
   }
 
   /// Sends [order], described as [text] in the next view; null when the
@@ -265,7 +283,8 @@ final class ModelAgent {
         final ap = unit.private?.ap;
         final time = client.battleTime;
         if (metresPerAp != null && from != null && ap != null && time != null) {
-          final reach = apAt(ap, time).floor() * metresPerAp!;
+          final reach =
+              apAt(ap, time).floor() * (_reach[unit.unitId] ?? metresPerAp!);
           final length = sqrt(pow(toX - from.x, 2) + pow(toY - from.y, 2));
           if (length > reach) {
             final share = reach / length;

@@ -97,6 +97,38 @@ void main() {
       });
     });
 
+    test('cuts a move longer than its unit AP pay for to that length toward '
+        'its point, and says so in its next view (decision 245)', () {
+      fakeAsync((async) {
+        final (client, transport) = signedIn(
+          async,
+          view: viewOf([unitAt('unit-1', 0, 0, private: privateOf())]),
+        );
+        final model = ScriptedModel([
+          answerOf([
+            {'unit': 'unit-1', 'action': 'move', 'x': 100, 'y': 0},
+          ]),
+          answerOf(const []),
+        ]);
+        final agent = _agent(async, client, model);
+
+        drive(async, agent.decide(), [transport]);
+        drive(async, agent.decide(), [transport]);
+
+        expect(
+          transport.last.commands.single.command.order,
+          Move(unitId: 'unit-1', to: Position.metres(24, 0, 2)),
+        );
+        expect(
+          model.read.last.$2,
+          contains(
+            '- unit-1 move (100, 0) cut to (24, 0) by its AP: '
+            'accepted',
+          ),
+        );
+      });
+    });
+
     test('drops an order that names no unit of its section, no relic, no '
         'target or no place, and says why in its next view', () {
       fakeAsync((async) {

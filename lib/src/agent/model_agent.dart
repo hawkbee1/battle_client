@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:battle_client/src/agent/model_view.dart';
 import 'package:battle_client/src/battle_client.dart';
+import 'package:battle_client/src/held_view.dart';
 import 'package:battle_client/src/ports/clock.dart';
 import 'package:battle_client/src/ports/order_model.dart';
 import 'package:battle_protocol/battle_protocol.dart';
@@ -94,6 +96,7 @@ final class ModelAgent {
     this.startingUnits = const [],
     this.maxOrders = 8,
     this.answerTimeout = const Duration(seconds: 15),
+    this.metresPerAp = 0.8,
   }) : modelView = ModelView(rules: rules, ids: ShortIds());
 
   /// Its client.
@@ -117,6 +120,12 @@ final class ModelAgent {
 
   /// How long it waits for the host's answer to an order.
   final Duration answerTimeout;
+
+  /// How far a move goes for each AP its unit has: a longer move is cut
+  /// to that length toward its point, as the interface shows a unit how far
+  /// it can go (decision 245). About 1 AP a metre on foot, more on rough
+  /// ground; null sends moves as given.
+  final double? metresPerAp;
 
   final _last = <String>[];
 
@@ -202,7 +211,7 @@ final class ModelAgent {
         ModelOrder(
           given: given,
           order: order,
-          answer: await _send(order, _describe(given)),
+          answer: await _send(order, _describe(given, order)),
         ),
       );
     }
@@ -251,11 +260,23 @@ final class ModelAgent {
         final x = given['x'];
         final y = given['y'];
         if (x is! num || y is! num) return (null, 'move without x and y');
-        final z = unit.position?.z ?? 0;
+        final from = unit.position;
+        var (toX, toY) = (x.toDouble(), y.toDouble());
+        final ap = unit.private?.ap;
+        final time = client.battleTime;
+        if (metresPerAp != null && from != null && ap != null && time != null) {
+          final reach = apAt(ap, time).floor() * metresPerAp!;
+          final length = sqrt(pow(toX - from.x, 2) + pow(toY - from.y, 2));
+          if (length > reach) {
+            final share = reach / length;
+            toX = from.x + (toX - from.x) * share;
+            toY = from.y + (toY - from.y) * share;
+          }
+        }
         return (
           Move(
             unitId: unit.unitId,
-            to: Position.metres(x.toDouble(), y.toDouble(), z),
+            to: Position.metres(toX, toY, from?.z ?? 0),
           ),
           null,
         );
@@ -277,10 +298,16 @@ final class ModelAgent {
     }
   }
 
-  static String _describe(Map<String, Object?> given) => [
+  static String _describe(Map<String, Object?> given, [Order? sent]) => [
     given['unit'],
     given['action'],
     if (given['x'] != null) '(${given['x']}, ${given['y']})',
     if (given['target'] != null) given['target'],
+    if (sent case Move(:final to)
+        when given['x'] is num &&
+            (to.x - (given['x']! as num)).abs() +
+                    (to.y - (given['y']! as num)).abs() >
+                1)
+      'cut to (${to.x.round()}, ${to.y.round()}) by its AP',
   ].join(' ');
 }

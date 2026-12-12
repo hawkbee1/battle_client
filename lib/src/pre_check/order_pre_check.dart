@@ -551,9 +551,10 @@ final class OrderPreCheck {
   /// costs (COMBAT-06, decision 245).
   ///
   /// With the section's own [section] and [owned] units, a unit is deployed
-  /// only while the section has room on the field for one more (UNIT-39,
-  /// UNIT-40: the cap at the commander's level counts the units on the field,
-  /// the commander included). Without them the room is not asked.
+  /// only while the section has room on the field for one more (UNIT-39:
+  /// the cap at the commander's level counts the units on the field, the
+  /// commander included). The commander deploys whatever the count
+  /// (decision 252). Without them the room is not asked.
   PreChecked deploy({
     required UnitView unit,
     required Position? portal,
@@ -570,11 +571,14 @@ final class OrderPreCheck {
     if (private == null || private.place != UnitPlace.stored) {
       return const PreCheckRefused(PreCheckRefusal.notStored);
     }
-    if (units.unitTypes[unit.unitType]?.category != _commanderCategory &&
-        _commanderAway(owned)) {
+    final isCommander =
+        units.unitTypes[unit.unitType]?.category == _commanderCategory;
+    if (!isCommander && _commanderAway(owned)) {
       return const PreCheckRefused(PreCheckRefusal.commanderNotDeployed);
     }
-    if (section != null && !_hasRoom(unit.unitType, section, owned)) {
+    if (!isCommander &&
+        section != null &&
+        !_hasRoomOnField(unit.unitType, section, owned)) {
       return const PreCheckRefused(PreCheckRefusal.noRoom);
     }
     if (lockedUntil != null && time < lockedUntil) {
@@ -705,6 +709,21 @@ final class OrderPreCheck {
       level: levels.levelFor(section.xp),
       active: counted.where(_isActive).length,
       owned: counted.length,
+    );
+  }
+
+  /// UNIT-39 alone, for a deployment, which changes no unit owned
+  /// (decision 252).
+  bool _hasRoomOnField(
+    String unitType,
+    SectionPrivate section,
+    Iterable<UnitView> owned,
+  ) {
+    if (units.unitTypes[unitType]?.countsInSectionCap == false) return true;
+    final levels = SectionLevel(units.progression);
+    return levels.hasRoomOnField(
+      level: levels.levelFor(section.xp),
+      active: _counted(owned).where(_isActive).length,
     );
   }
 

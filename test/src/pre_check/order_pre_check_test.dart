@@ -1022,6 +1022,31 @@ void main() {
           );
         });
 
+        test('UNIT-39 the commander deploys whatever the count', () {
+          final commander = unit(
+            'cmd',
+            type: 'commander',
+            place: UnitPlace.stored,
+          );
+          expect(
+            check.deploy(
+              unit: commander,
+              portal: _hq,
+              seen: const [],
+              time: _now,
+              section: holding,
+              owned: [...owned(field: 5), commander],
+            ),
+            const PreCheckPassed(),
+          );
+        });
+
+        test('decision 252 a section owning all it may still deploys under '
+            'its cap', () {
+          // Level 1: cap 5, owns at most 10.
+          expect(deployIn(owned(field: 4, stored: 6)), const PreCheckPassed());
+        });
+
         test('UNIT-39 a carried unit is on the field, a prisoner is not', () {
           final carried = unit('c-1', place: UnitPlace.carried);
           final captive = unit('p-1', place: UnitPlace.prisoner);

@@ -929,17 +929,25 @@ void main() {
           deploy(
             unit('c-1', type: 'commander', place: UnitPlace.stored, ap: 0),
           ),
-          const PreCheckPassed(),
+          equals(const PreCheckPassed()),
         );
-        expect(check.deployCost('commander'), 0);
-        expect(check.deployCost('soldier'), 10);
       });
 
       test('HQ-33 a soldier with 9 AP is refused a deployment', () {
         expect(
           deploy(unit('u-1', place: UnitPlace.stored, ap: 9)),
-          const PreCheckRefused(PreCheckRefusal.notEnoughAp),
+          equals(const PreCheckRefused(PreCheckRefusal.notEnoughAp)),
         );
+      });
+
+      group('deployCost', () {
+        test('HQ-33 is nothing for the commander (decision 257)', () {
+          expect(check.deployCost('commander'), equals(0));
+        });
+
+        test('HQ-33 is deploy_ap for any other unit', () {
+          expect(check.deployCost('soldier'), equals(10));
+        });
       });
 
       test('HQ-33 a pool that never holds deploy_ap refuses', () {

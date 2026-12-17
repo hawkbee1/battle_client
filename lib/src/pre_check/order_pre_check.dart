@@ -6,6 +6,7 @@ import 'package:battle_rules/battle_rules.dart'
     show
         CaptureSettings,
         CombatData,
+        HqSettings,
         SectionLevel,
         StorageSettings,
         UnitAction,
@@ -109,7 +110,13 @@ enum PreCheckRefusal {
   outsideRadius('outside_radius'),
 
   /// The relic is the unit's team's already.
-  alreadyOwned('already_owned');
+  alreadyOwned('already_owned'),
+
+  /// The target is not of the team: the HQ heals friends only (HQ-50).
+  targetNotFriendly('target_not_friendly'),
+
+  /// The target is further than the HQ's heal reaches (HQ-50).
+  tooFar('too_far');
 
   new(this.code);
 
@@ -251,6 +258,7 @@ final class OrderPreCheck {
     required this.units,
     required this.storage,
     required this.capture,
+    required this.hq,
   });
 
   /// The weapons (`combat.yaml`).
@@ -267,6 +275,10 @@ final class OrderPreCheck {
   /// The capture numbers (`capture` of `battle.yaml`): the radius and the AP
   /// a unit adds to its team's pot (RELIC-05, RELIC-09).
   final CaptureSettings capture;
+
+  /// The HQ's numbers (`hq` of `battle.yaml`): its AP, its heal and its
+  /// sight (HQ-14, HQ-50, HQ-52).
+  final HqSettings hq;
 
   /// How close to its storage place a unit swaps its weapon, in metres.
   double get storeRadiusM => storage.storeRadiusM;
@@ -409,6 +421,28 @@ final class OrderPreCheck {
     UnitAction.observe => units.unitTypes[unit.unitType]?.role.observe?.ap,
     UnitAction.build => null,
   };
+
+  /// The team's own [hqView] heals [target] at battle time [time] (HQ-50), in
+  /// the host's order of refusals: a unit of another team, one further than
+  /// `hq.heal_range_m`, then the HQ's AP (decision 245). An HQ whose AP the
+  /// section is not told, and a target on another surface, are the host's
+  /// to say.
+  PreChecked hqHeal({
+    required HqView hqView,
+    required UnitView target,
+    required Duration time,
+  }) {
+    if (target.team != hqView.team) {
+      return const PreCheckRefused(PreCheckRefusal.targetNotFriendly);
+    }
+    final at = target.position;
+    if (at == null) return const PreCheckRefused(PreCheckRefusal.notOnField);
+    if (_distanceM(hqView.position, at) > hq.healRangeM) {
+      return const PreCheckRefused(PreCheckRefusal.tooFar);
+    }
+    final ap = hqView.ap;
+    return ap == null ? const PreCheckPassed() : _paid(ap, hq.healAp, time);
+  }
 
   /// The horizontal distance between two positions, in metres: the host's
   /// range and radius (`World.distanceM` in `battle_host`).

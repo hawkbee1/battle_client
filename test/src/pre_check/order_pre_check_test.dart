@@ -79,6 +79,7 @@ void main() {
       units: UnitsData.parse(_plan('units.yaml')),
       storage: settings.storage,
       capture: settings.capture,
+      hq: settings.hq,
     );
   });
 
@@ -502,6 +503,64 @@ void main() {
             shooter: unit('u-1', weapon: 'ray_gun'),
             time: _now,
           ),
+          const PreCheckPassed(),
+        );
+      });
+    });
+
+    group('hqHeal', () {
+      HqView hq({double? ap = 30}) => HqView(
+        team: 'blue',
+        position: const Position(0, 0, 0),
+        hp: 200,
+        maxHp: 200,
+        ap: ap == null
+            ? null
+            : ApView(value: ap, at: _now, perHour: 1, max: 30),
+      );
+
+      PreChecked heal(HqView hqView, UnitView target) =>
+          check.hqHeal(hqView: hqView, target: target, time: _now);
+
+      test('HQ-50 the HQ heals a friend within hq.heal_range_m', () {
+        expect(heal(hq(), unit('u-1', x: 20, y: 0)), const PreCheckPassed());
+      });
+
+      test('HQ-50 decision 139 an enemy is refused', () {
+        expect(
+          heal(hq(), enemy(x: 5, y: 0)),
+          const PreCheckRefused(PreCheckRefusal.targetNotFriendly),
+        );
+      });
+
+      test('HQ-50 a friend further than hq.heal_range_m is refused', () {
+        expect(
+          heal(hq(), unit('u-1', x: 21, y: 0)),
+          const PreCheckRefused(PreCheckRefusal.tooFar),
+        );
+      });
+
+      test('HQ-50 a friend not on the field is refused', () {
+        expect(
+          heal(hq(), unit('u-1', place: UnitPlace.stored)),
+          const PreCheckRefused(PreCheckRefusal.notOnField),
+        );
+      });
+
+      test('HQ-50 decision 245 the HQ pays hq.heal_ap from its own AP', () {
+        expect(
+          heal(hq(ap: 9), unit('u-1', x: 5, y: 0)),
+          const PreCheckRefused(PreCheckRefusal.notEnoughAp),
+        );
+        expect(
+          heal(hq(ap: 10), unit('u-1', x: 5, y: 0)),
+          const PreCheckPassed(),
+        );
+      });
+
+      test("HQ-50 an HQ whose AP the section is not told is the host's", () {
+        expect(
+          heal(hq(ap: null), unit('u-1', x: 5, y: 0)),
           const PreCheckPassed(),
         );
       });

@@ -5,6 +5,7 @@ import 'package:battle_protocol/battle_protocol.dart';
 import 'package:battle_rules/battle_rules.dart'
     show
         ApPool,
+        HqSettings,
         MoveRefusal,
         Movement,
         MovementCost,
@@ -156,10 +157,56 @@ final class MovePreviewer {
     if (!unit.flying && _taken(unit, type.hitBox.width, goal, seen)) {
       return const MoveRefused(PreCheckRefusal.occupied);
     }
-    final mover = Mover.unit(type, flying: unit.flying);
+    return _plan(
+      mover: Mover.unit(type, flying: unit.flying),
+      from: from,
+      goal: goal,
+      ap: private!.ap,
+      destination: destination,
+      time: time,
+      flying: unit.flying,
+    );
+  }
+
+  /// The section's own [hq] moves to [destination] at battle time [time], on
+  /// the manager's order (HQ-10, decision 177): its path and AP cost on the
+  /// `push` profile at `hq.ap_per_m` ([settings]), from its own pool
+  /// (HQ-14). A path that costs more than the HQ's AP now is refused
+  /// (decision 245). A unit in its path ends the order on the host (HQ-12):
+  /// the preview does not guess it.
+  MovePlan previewHq({
+    required HqView hq,
+    required HqSettings settings,
+    required Position destination,
+    required Duration time,
+  }) {
+    final ap = hq.ap;
+    final from = planner.cellAt(hq.position);
+    if (ap == null || from == null) return const MoveUnplanned();
+    final goal = planner.cellAt(destination);
+    if (goal == null) return const MoveRefused(PreCheckRefusal.offMap);
+    return _plan(
+      mover: Mover.hq(settings),
+      from: from,
+      goal: goal,
+      ap: ap,
+      destination: destination,
+      time: time,
+      flying: false,
+    );
+  }
+
+  MovePlan _plan({
+    required Mover mover,
+    required nav.CellRef from,
+    required nav.CellRef goal,
+    required ApView ap,
+    required Position destination,
+    required Duration time,
+    required bool flying,
+  }) {
     final planned = planner.find(mover: mover, from: from, to: goal);
     if (planned == null) return const MoveRefused(PreCheckRefusal.noPath);
-    final ap = private!.ap;
     final movement = MovementCost(terrain).move(
       mover: mover,
       pool: ApPool(
@@ -196,8 +243,7 @@ final class MovePreviewer {
           ),
       ],
       points: [
-        for (final cell in planned.cells)
-          planner.pointOf(cell, flying: unit.flying),
+        for (final cell in planned.cells) planner.pointOf(cell, flying: flying),
       ],
       costAp: planned.cost,
       lengthM: lengthM,

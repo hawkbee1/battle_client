@@ -5,7 +5,13 @@ import 'package:battle_client/battle_client.dart';
 import 'package:battle_pathfinding/battle_pathfinding.dart' as nav;
 import 'package:battle_protocol/battle_protocol.dart';
 import 'package:battle_rules/battle_rules.dart'
-    show MovementCost, Mover, PathSample, TerrainData, UnitsData;
+    show
+        BattleSettings,
+        MovementCost,
+        Mover,
+        PathSample,
+        TerrainData,
+        UnitsData;
 import 'package:test/test.dart';
 
 /// The plan's own files, read from the hawkbee checkout (stack decision 7).
@@ -106,6 +112,73 @@ void main() {
   }
 
   group(MovePreviewer, () {
+    group('the HQ', () {
+      final settings = BattleSettings.parse(_plan('battle.yaml')).hq;
+
+      HqView hq({double ap = 30, bool own = true}) => HqView(
+        team: 'blue',
+        position: _at(0, 0),
+        hp: 200,
+        maxHp: 200,
+        ap: own
+            ? ApView(value: ap, at: _now, perHour: 1, max: settings.apMax)
+            : null,
+      );
+
+      MovePlan previewHq(String map, HqView hq, Position to) => previewer(map)
+          .previewHq(hq: hq, settings: settings, destination: to, time: _now);
+
+      test('HQ-10 HQ-14 decision 177 its path costs hq.ap_per_m a metre on '
+          'grass and it arrives at hq.speed_m_per_h', () {
+        final move = ready(previewHq(_map(['g g g g']), hq(), _at(2, 0)));
+
+        expect(move.costAp, closeTo(20 * settings.apPerM, 1e-9));
+        expect(move.lengthM, closeTo(20, 1e-9));
+        expect(
+          move.arrivesAt,
+          _now +
+              Duration(
+                microseconds: (20 / settings.speedMPerH * 3600 * 1e6).round(),
+              ),
+        );
+        expect(move.cells.first, const Cell(0, 0));
+        expect(move.points.last, _at(2, 0));
+      });
+
+      test('HQ-14 decision 245 a path beyond its AP is refused', () {
+        expect(
+          previewHq(_map(['g g g g']), hq(ap: 1), _at(2, 0)),
+          equals(
+            MoveRefused(
+              PreCheckRefusal.notEnoughAp,
+              costAp: 20 * settings.apPerM,
+            ),
+          ),
+        );
+      });
+
+      test('HQ-11 it does not cross water', () {
+        expect(
+          previewHq(_map(['g ~ g']), hq(), _at(2, 0)),
+          equals(const MoveRefused(PreCheckRefusal.noPath)),
+        );
+      });
+
+      test('MAP-20 off the map is refused', () {
+        expect(
+          previewHq(_map(['g g']), hq(), _at(9, 0)),
+          equals(const MoveRefused(PreCheckRefusal.offMap)),
+        );
+      });
+
+      test('HQ-14 an HQ whose AP the section does not know is not planned', () {
+        expect(
+          previewHq(_map(['g g']), hq(own: false), _at(1, 0)),
+          equals(const MoveUnplanned()),
+        );
+      });
+    });
+
     group('the cost of the path', () {
       test('COMBAT-03 grass costs ap_per_m a metre; the unit arrives at its '
           'speed', () {

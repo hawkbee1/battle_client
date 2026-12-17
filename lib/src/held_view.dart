@@ -40,6 +40,7 @@ final class HeldView {
   final _damaged = <String, ObjectDamaged>{};
   final _destroyed = <String, ObjectDestroyed>{};
   final _recalls = <String, Duration>{};
+  final _hqArrivals = <String, Duration>{};
 
   /// The battle time of the last view or update.
   Duration? get at => _at;
@@ -57,6 +58,13 @@ final class HeldView {
   /// whole view does not hold it: a recall begun before the client's last
   /// sign-in is not known.
   Map<String, Duration> get recalls => UnmodifiableMapView(_recalls);
+
+  /// When each HQ the section saw start a move arrives, by team: the battle
+  /// time of its last `MoveStarted` (HQ-10, decision 236: the host puts the
+  /// HQ where it goes at once, and a view draws it getting there). Like
+  /// [recalls], only the live updates tell it: a move begun before the
+  /// client's last sign-in is not known.
+  Map<String, Duration> get hqArrivals => UnmodifiableMapView(_hqArrivals);
 
   /// What the battle lets the section buy, as the host sent it after the
   /// whole view (ECO-04, COMBAT-27, M7.7); null until it came. A resync
@@ -228,6 +236,10 @@ final class HeldView {
         _hold = HoldView(team: team, since: at, winsAt: winsAt);
       case ManagerChanged(:final accountId):
         _manager = accountId;
+      // An HQ is a mover by its target ID, `hq-` and its team.
+      case MoveStarted(:final moverId, :final arrivesAt)
+          when moverId.startsWith('hq-'):
+        _hqArrivals[moverId.substring(3)] = arrivesAt;
       case VictoryHoldReset():
         _hold = null;
       case StructureBuilt() ||

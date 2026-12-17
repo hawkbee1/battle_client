@@ -439,6 +439,22 @@ void main() {
       expect(view.units, hasLength(3));
     });
 
+    test('HQ-10 decision 236 an HQ move it sees start tells when the HQ '
+        "arrives; a unit's move does not", () {
+      final view = HeldView()
+        ..apply(_whole())
+        ..apply(
+          _tick(
+            events: const [
+              MoveStarted(moverId: 'hq-blue', arrivesAt: Duration(hours: 5)),
+              MoveStarted(moverId: 'own', arrivesAt: Duration(hours: 2)),
+            ],
+          ),
+        );
+
+      expect(view.hqArrivals, {'blue': const Duration(hours: 5)});
+    });
+
     test('HQ-32 a recall is held until the unit is stored or deployed, '
         'gone, or a whole view replaces it', () {
       final own = _unit('own', section: 's-1', private: _private);

@@ -413,13 +413,19 @@ void main() {
       expect(view.units['seen']!.hp, equals(60));
     });
 
-    test('heals and repairs set the hit points of a unit it sees', () {
+    test('heals, HQ-50 heals and repairs set the hit points of a unit it '
+        'sees', () {
       final view = HeldView()
-        ..apply(_whole(units: [_unit('a', hp: 10), _unit('b', hp: 10)]))
+        ..apply(
+          _whole(
+            units: [_unit('a', hp: 10), _unit('b', hp: 10), _unit('c', hp: 10)],
+          ),
+        )
         ..apply(
           _tick(
             events: const [
               UnitHealed(unitId: 'm', targetId: 'a', hp: 40),
+              HqHealed(team: 'red', targetId: 'c', hp: 30),
               Repaired(targetId: 'b', hp: 70),
               Repaired(targetId: 'gone', hp: 70),
               UnitStored(unitId: 'a'),
@@ -429,7 +435,8 @@ void main() {
 
       expect(view.units['a']!.hp, equals(40));
       expect(view.units['b']!.hp, equals(70));
-      expect(view.units, hasLength(2));
+      expect(view.units['c']!.hp, equals(30));
+      expect(view.units, hasLength(3));
     });
 
     test('HQ-32 a recall is held until the unit is stored or deployed, '

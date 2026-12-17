@@ -215,6 +215,7 @@ final class HeldView {
       case Attacked(:final impacts):
         _hits(impacts, whole);
       case UnitHealed(targetId: final id, :final hp) ||
+          HqHealed(targetId: final id, :final hp) ||
           Repaired(targetId: final id, :final hp):
         if (_units[id] case final unit? when !whole.contains(id)) {
           _units[id] = _with(unit, hp: hp);

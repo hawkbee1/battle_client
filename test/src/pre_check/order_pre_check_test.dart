@@ -11,7 +11,8 @@ String _plan(String file) =>
     File('../../apps/battle_team/plan/data/$file').readAsStringSync();
 
 /// A unit on the field at [x] and [y] metres east and south, with its weapon,
-/// [rounds] in the magazine and an AP pool of [ap] AP at hour 1.
+/// [rounds] in the magazine and an AP pool of [ap] AP at hour 1; one its
+/// team owns, the HQ, when [teamOwned] (decision 265).
 UnitView unit(
   String id, {
   String type = 'soldier',
@@ -24,10 +25,11 @@ UnitView unit(
   double apPerHour = 1,
   bool flying = false,
   UnitPlace place = UnitPlace.deployed,
+  bool teamOwned = false,
 }) => UnitView(
   unitId: id,
   unitType: type,
-  sectionId: 's-blue',
+  sectionId: teamOwned ? null : 's-blue',
   team: 'blue',
   hp: 100,
   maxHp: 100,
@@ -79,7 +81,6 @@ void main() {
       units: UnitsData.parse(_plan('units.yaml')),
       storage: settings.storage,
       capture: settings.capture,
-      hq: settings.hq,
     );
   });
 
@@ -255,26 +256,28 @@ void main() {
       });
     });
 
-    group('fire at an HQ', () {
-      HqView hq({String team = 'red', double x = 200}) => HqView(
+    group('fire at an HQ, a unit (decision 265)', () {
+      UnitView hq({String team = 'red', double x = 200}) => UnitView(
+        unitId: 'hq-$team',
+        unitType: 'hq',
         team: team,
+        hp: 200,
+        maxHp: 200,
         position: Position.metres(x, 100, 0),
-        hp: 1000,
-        maxHp: 1000,
       );
 
       test('COMBAT-15 an enemy HQ within range is a target', () {
         expect(
-          check.fireAtHq(shooter: unit('u-1'), hq: hq(), time: _now),
+          check.fire(shooter: unit('u-1'), target: hq(), time: _now),
           const PreCheckPassed(),
         );
       });
 
       test('decision 247 the own team HQ is never a target', () {
         expect(
-          check.fireAtHq(
+          check.fire(
             shooter: unit('u-1'),
-            hq: hq(team: 'blue'),
+            target: hq(team: 'blue'),
             time: _now,
           ),
           const PreCheckRefused(PreCheckRefusal.targetIsFriendly),
@@ -283,30 +286,8 @@ void main() {
 
       test('COMBAT-11 an HQ beyond the weapon range is out of range', () {
         expect(
-          check.fireAtHq(shooter: unit('u-1'), hq: hq(x: 501), time: _now),
+          check.fire(shooter: unit('u-1'), target: hq(x: 501), time: _now),
           const PreCheckRefused(PreCheckRefusal.outOfRange),
-        );
-      });
-
-      test('COMBAT-13 a unit with no weapon cannot fire at it', () {
-        expect(
-          check.fireAtHq(
-            shooter: unit('u-1', type: 'radio', weapon: null),
-            hq: hq(),
-            time: _now,
-          ),
-          const PreCheckRefused(PreCheckRefusal.noWeapon),
-        );
-      });
-
-      test('a weapon this client does not know is left to the host', () {
-        expect(
-          check.fireAtHq(
-            shooter: unit('u-1', weapon: 'death_ray'),
-            hq: hq(x: 5000),
-            time: _now,
-          ),
-          const PreCheckPassed(),
         );
       });
     });
@@ -508,46 +489,80 @@ void main() {
       });
     });
 
-    group('hqHeal', () {
-      HqView hq({double? ap = 30}) => HqView(
-        team: 'blue',
-        position: const Position(0, 0, 0),
-        hp: 200,
-        maxHp: 200,
-        ap: ap == null
-            ? null
-            : ApView(value: ap, at: _now, perHour: 1, max: 30),
+    group('heal', () {
+      /// The section's HQ at the origin, with [ap] AP (decision 265).
+      UnitView hq({double ap = 30}) => unit(
+        'hq-blue',
+        type: 'hq',
+        weapon: null,
+        x: 0,
+        y: 0,
+        ap: ap,
+        teamOwned: true,
       );
 
-      PreChecked heal(HqView hqView, UnitView target) =>
-          check.hqHeal(hqView: hqView, target: target, time: _now);
+      PreChecked heal(UnitView healer, UnitView target) =>
+          check.heal(healer: healer, target: target, time: _now);
 
-      test('HQ-50 the HQ heals a friend within hq.heal_range_m', () {
+      test('HQ-50 the HQ heals a friend within its heal_range_m', () {
         expect(heal(hq(), unit('u-1', x: 20, y: 0)), const PreCheckPassed());
       });
 
-      test('HQ-50 decision 139 an enemy is refused', () {
-        expect(
-          heal(hq(), enemy(x: 5, y: 0)),
-          const PreCheckRefused(PreCheckRefusal.targetNotFriendly),
-        );
-      });
-
-      test('HQ-50 a friend further than hq.heal_range_m is refused', () {
+      test('HQ-50 a friend further than its heal_range_m is refused', () {
         expect(
           heal(hq(), unit('u-1', x: 21, y: 0)),
           const PreCheckRefused(PreCheckRefusal.tooFar),
         );
       });
 
-      test('HQ-50 a friend not on the field is refused', () {
+      test('UNIT-35 a medic heals as the HQ does, within its own reach', () {
+        final medic = unit('m-1', type: 'medic', weapon: null, x: 0, y: 0);
+
+        expect(heal(medic, unit('u-1', x: 15, y: 0)), const PreCheckPassed());
+        expect(
+          heal(medic, unit('u-1', x: 16, y: 0)),
+          const PreCheckRefused(PreCheckRefusal.tooFar),
+        );
+      });
+
+      test('HQ-50 an enemy is refused', () {
+        expect(
+          heal(hq(), enemy(x: 5, y: 0)),
+          const PreCheckRefused(PreCheckRefusal.targetNotFriendly),
+        );
+      });
+
+      test('decision 139 the HQ is never healed', () {
+        final medic = unit('m-1', type: 'medic', weapon: null, x: 5, y: 0);
+
+        expect(
+          heal(medic, hq()),
+          const PreCheckRefused(PreCheckRefusal.targetIsHq),
+        );
+      });
+
+      test('UNIT-38 a type that does not list heal is refused', () {
+        expect(
+          heal(unit('s-1', x: 0, y: 0), unit('u-1', x: 5, y: 0)),
+          const PreCheckRefused(PreCheckRefusal.notInActions),
+        );
+      });
+
+      test('a healer or a friend not on the field is refused', () {
         expect(
           heal(hq(), unit('u-1', place: UnitPlace.stored)),
           const PreCheckRefused(PreCheckRefusal.notOnField),
         );
+        expect(
+          heal(
+            unit('m-1', type: 'medic', place: UnitPlace.stored),
+            unit('u-1'),
+          ),
+          const PreCheckRefused(PreCheckRefusal.notOnField),
+        );
       });
 
-      test('HQ-50 decision 245 the HQ pays hq.heal_ap from its own AP', () {
+      test('HQ-50 decision 245 the HQ pays its heal_ap from its own AP', () {
         expect(
           heal(hq(ap: 9), unit('u-1', x: 5, y: 0)),
           const PreCheckRefused(PreCheckRefusal.notEnoughAp),
@@ -558,9 +573,9 @@ void main() {
         );
       });
 
-      test("HQ-50 an HQ whose AP the section is not told is the host's", () {
+      test("a healer of a type this client does not know is the host's", () {
         expect(
-          heal(hq(ap: null), unit('u-1', x: 5, y: 0)),
+          heal(unit('x-1', type: 'ufo', x: 0, y: 0), unit('u-1', x: 900)),
           const PreCheckPassed(),
         );
       });
@@ -675,7 +690,7 @@ void main() {
         );
         expect(
           check.roleCostAp(unit('m-1', type: 'medic'), UnitAction.heal),
-          check.units.unitTypes['medic']!.role.healAp,
+          check.units.unitTypes['medic']!.role.heal!.ap,
         );
         expect(
           check.roleCostAp(unit('s-1', type: 'scout'), UnitAction.observe),

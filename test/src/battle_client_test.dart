@@ -23,7 +23,6 @@ const _view = SectionView(
   at: Duration(hours: 3),
   section: SectionPrivate(money: 5, xp: 0),
   units: [],
-  hqs: [],
   relics: [],
   world: [],
 );

@@ -60,7 +60,6 @@ SectionView _view(List<UnitView> units) => SectionView(
   at: Duration.zero,
   section: const SectionPrivate(money: 0, xp: 0),
   units: units,
-  hqs: const [],
   relics: const [],
   world: const [],
 );

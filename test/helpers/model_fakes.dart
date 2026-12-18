@@ -70,12 +70,13 @@ UnitPrivate privateOf({
   busyUntil: busyUntil,
 );
 
-/// A unit of [section] and [team] at ([x], [y]); its own with [private].
+/// A unit of [section] and [team] at ([x], [y]); its own with [private]. A
+/// null [section] makes it a unit its team owns, the HQ (decision 265).
 UnitView unitAt(
   String id,
   double x,
   double y, {
-  String section = 's-1',
+  String? section = 's-1',
   String team = 'blue',
   String type = 'soldier',
   UnitPrivate? private,
@@ -99,14 +100,12 @@ UnitView unitAt(
 SectionView viewOf(
   List<UnitView> units, {
   List<RelicView> relics = const [],
-  List<HqView> hqs = const [],
   Duration at = const Duration(minutes: 5),
 }) => SectionView(
   at: at,
   weather: 'clear',
   section: const SectionPrivate(money: 1000, xp: 0),
   units: units,
-  hqs: hqs,
   relics: relics,
   world: const [],
 );

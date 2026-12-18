@@ -53,25 +53,21 @@ void main() {
     });
 
     group('text', () {
-      test('says that y grows south, and names the HQs', () {
+      test('says that y grows south, and names the HQs, units their team '
+          'owns (decision 265)', () {
         final lines = text(
-          viewOf(
-            const [],
-            hqs: [
-              HqView(
-                team: 'blue',
-                position: Position.metres(100, 1900, 0),
-                hp: 900,
-                maxHp: 1000,
-              ),
-              HqView(
-                team: 'red',
-                position: Position.metres(2900, 100, 0),
-                hp: 1000,
-                maxHp: 1000,
-              ),
-            ],
-          ),
+          viewOf([
+            unitAt(
+              'hq-blue',
+              100,
+              1900,
+              section: null,
+              type: 'hq',
+              hp: 90,
+              private: privateOf(),
+            ),
+            unitAt('hq-red', 2900, 100, section: null, team: 'red', type: 'hq'),
+          ]),
         ).split('\n');
 
         expect(
@@ -81,13 +77,15 @@ void main() {
         );
         expect(
           lines,
-          contains('Your HQ (id hq-blue) at (100, 1900), hp 900/1000.'),
+          contains('Your hq (id hq-blue) at (100, 1900), hp 90/100.'),
         );
         expect(
           lines,
-          contains('Enemy HQ (id hq-red) at (2900, 100), hp 1000/1000.'),
+          contains('Enemy hq (id hq-red) at (2900, 100), hp 100/100.'),
         );
         expect(lines, contains('Enemies seen: none.'));
+        expect(lines, isNot(contains(startsWith('- hq-'))));
+        expect(lines.where((line) => line.startsWith('Allied')), isEmpty);
       });
 
       test('next-devs item 4 shows a unit that moves, is busy, and has '

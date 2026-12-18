@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:battle_client/battle_client.dart';
 import 'package:battle_protocol/battle_protocol.dart';
+import 'package:battle_rules/battle_rules.dart' show UnitsData;
 import 'package:test/test.dart';
 
 import '../helpers/streams.dart';
@@ -8,20 +11,38 @@ const _ap = ApView(value: 10, at: Duration(hours: 1), perHour: 4, max: 30);
 
 UnitView _unit(
   String id, {
-  String section = 's-2',
+  String? section = 's-2',
   String team = 'team-2',
+  String type = 'soldier',
   double hp = 100,
   Position? position = const Position(100, 200, 0),
+  Duration? movingUntil,
   UnitPrivate? private,
 }) => UnitView(
   unitId: id,
-  unitType: 'soldier',
+  unitType: type,
   sectionId: section,
   team: team,
   hp: hp,
   maxHp: 100,
   position: position,
+  movingUntil: movingUntil,
   weapon: 'rifle',
+  private: private,
+);
+
+/// The HQ of [team]: a unit its team owns (decision 265).
+UnitView _hq(
+  String team, {
+  String? id,
+  Duration? movingUntil,
+  UnitPrivate? private,
+}) => _unit(
+  id ?? 'hq-$team',
+  section: null,
+  team: team,
+  type: 'hq',
+  movingUntil: movingUntil,
   private: private,
 );
 
@@ -57,8 +78,6 @@ TickUpdate _tick({
   List<Fired> fired = const [],
   List<UnitView> ownUnits = const [],
   SectionPrivate? section,
-  List<HqView> hqs = const [],
-  List<String> hqsGone = const [],
   List<RelicView> relics = const [],
 }) => TickUpdate(
   at: at,
@@ -72,8 +91,6 @@ TickUpdate _tick({
   fired: fired,
   ownUnits: ownUnits,
   section: section,
-  hqs: hqs,
-  hqsGone: hqsGone,
   relics: relics,
 );
 
@@ -86,9 +103,6 @@ SectionView _whole({
   at: const Duration(hours: 1),
   section: _section,
   units: units ?? [_unit('own', section: 's-1', private: _private)],
-  hqs: const [
-    HqView(team: 'team-1', position: Position(0, 0, 0), hp: 1, maxHp: 1),
-  ],
   relics: const [RelicView(relicId: 'r-1', position: Position(5, 5, 0))],
   hold: hold,
   world: world,
@@ -110,7 +124,6 @@ void main() {
           expect(messages.first, isA<SectionView>());
           expect(view.isWhole, isTrue);
           expect(view.units, equals({for (final u in host.units) u.unitId: u}));
-          expect(view.hqs, equals({for (final h in host.hqs) h.team: h}));
           expect(view.relics.values, orderedEquals(host.relics));
           expect(view.section, equals(host.section));
           expect(view.weather, equals(host.weather));
@@ -275,7 +288,7 @@ void main() {
       expect(view.manager, isNull);
     });
 
-    test('decision 236 moves, units in and out of sight, HQs and relics', () {
+    test('decision 236 moves, units in and out of sight, and relics', () {
       final view = HeldView()
         ..apply(_whole(units: [_unit('a'), _unit('b')]))
         ..apply(
@@ -286,15 +299,6 @@ void main() {
             ],
             appeared: [_unit('c')],
             gone: const ['b'],
-            hqs: const [
-              HqView(
-                team: 'team-2',
-                position: Position(9, 9, 9),
-                hp: 5,
-                maxHp: 5,
-              ),
-            ],
-            hqsGone: const ['team-1'],
             relics: const [
               RelicView(
                 relicId: 'r-1',
@@ -309,7 +313,6 @@ void main() {
       expect(view.at, equals(const Duration(hours: 2)));
       expect(view.units['a']!.position, equals(const Position(7, 8, 9)));
       expect(view.units.keys, unorderedEquals(['a', 'c']));
-      expect(view.hqs.keys, equals(['team-2']));
       expect(view.relics['r-1']!.owner, equals('team-2'));
     });
 
@@ -413,8 +416,8 @@ void main() {
       expect(view.units['seen']!.hp, equals(60));
     });
 
-    test('heals, HQ-50 heals and repairs set the hit points of a unit it '
-        'sees', () {
+    test("heals, HQ-50 the HQ's heals and repairs set the hit points of a "
+        'unit it sees', () {
       final view = HeldView()
         ..apply(
           _whole(
@@ -425,7 +428,7 @@ void main() {
           _tick(
             events: const [
               UnitHealed(unitId: 'm', targetId: 'a', hp: 40),
-              HqHealed(team: 'red', targetId: 'c', hp: 30),
+              UnitHealed(unitId: 'hq-red', targetId: 'c', hp: 30),
               Repaired(targetId: 'b', hp: 70),
               Repaired(targetId: 'gone', hp: 70),
               UnitStored(unitId: 'a'),
@@ -439,20 +442,81 @@ void main() {
       expect(view.units, hasLength(3));
     });
 
-    test('HQ-10 decision 236 an HQ move it sees start tells when the HQ '
-        "arrives; a unit's move does not", () {
+    test('HQ-10 decision 265 a whole view sent after a sign-in during an '
+        'HQ move holds the time the HQ arrives', () {
+      const arrives = Duration(hours: 5);
       final view = HeldView()
-        ..apply(_whole())
         ..apply(
-          _tick(
-            events: const [
-              MoveStarted(moverId: 'hq-blue', arrivesAt: Duration(hours: 5)),
-              MoveStarted(moverId: 'own', arrivesAt: Duration(hours: 2)),
+          _whole(
+            units: [
+              _unit('own', section: 's-1', private: _private),
+              _hq('team-1', movingUntil: arrives, private: _private),
             ],
           ),
         );
 
-      expect(view.hqArrivals, {'blue': const Duration(hours: 5)});
+      expect(view.units['hq-team-1']!.movingUntil, equals(arrives));
+      expect(view.units['hq-team-1']!.sectionId, isNull);
+    });
+
+    test('HQ-10 decision 236 the HQ moves as a unit: its move sets where it '
+        'goes and when it arrives', () {
+      const arrives = Duration(hours: 6);
+      final view = HeldView()
+        ..apply(_whole(units: [_hq('team-1', private: _private)]))
+        ..apply(
+          _tick(
+            moved: const [
+              UnitPosition(
+                'hq-team-1',
+                Position(300, 400, 0),
+                movingUntil: arrives,
+              ),
+            ],
+          ),
+        );
+
+      final hq = view.units['hq-team-1']!;
+      expect(hq.position, equals(const Position(300, 400, 0)));
+      expect(hq.movingUntil, equals(arrives));
+    });
+
+    group('hqOf', () {
+      final types = UnitsData.parse(
+        File('../../apps/battle_team/plan/data/units.yaml').readAsStringSync(),
+      );
+
+      test('decision 265 HQ-01 finds the HQ of a team by its components, '
+          'not by its ID', () {
+        final hq = _hq('team-1', id: 'base-of-team-1');
+        final view = HeldView()
+          ..apply(
+            _whole(
+              units: [
+                _unit('a', team: 'team-1'),
+                hq,
+              ],
+            ),
+          );
+
+        expect(view.hqOf('team-1', types), equals(hq));
+        expect(view.hqOf('team-2', types), isNull);
+      });
+
+      test('a unit whose type its team does not own, or one the data does not '
+          'know, is no HQ', () {
+        final view = HeldView()
+          ..apply(
+            _whole(
+              units: [
+                _unit('camp', team: 'team-1', type: 'encampment'),
+                _unit('x', section: null, team: 'team-1', type: 'unknown'),
+              ],
+            ),
+          );
+
+        expect(view.hqOf('team-1', types), isNull);
+      });
     });
 
     test('HQ-32 a recall is held until the unit is stored or deployed, '

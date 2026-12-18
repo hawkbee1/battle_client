@@ -124,12 +124,21 @@ Use only ids from the view. Read the answers to your last orders: a refused orde
     List<String> last = const [],
   }) {
     final radius = rules.captureRadiusM;
-    final mine = [
+    // A unit no section owns is its team's: the HQ (decision 265).
+    final teams = [
       for (final unit in view.units.values)
+        if (unit.sectionId == null) unit,
+    ];
+    final sections = [
+      for (final unit in view.units.values)
+        if (unit.sectionId != null) unit,
+    ];
+    final mine = [
+      for (final unit in sections)
         if (unit.sectionId == sectionId && unit.hp > 0) unit,
     ];
     final allies = [
-      for (final unit in view.units.values)
+      for (final unit in sections)
         if (unit.team == team &&
             unit.sectionId != sectionId &&
             unit.hp > 0 &&
@@ -137,7 +146,7 @@ Use only ids from the view. Read the answers to your last orders: a refused orde
           unit,
     ];
     final enemies = [
-      for (final unit in view.units.values)
+      for (final unit in sections)
         if (unit.team != team && unit.hp > 0 && unit.position != null) unit,
     ];
     int within(List<UnitView> units, Position relic) => units
@@ -169,9 +178,10 @@ Use only ids from the view. Read the answers to your last orders: a refused orde
         '- ${ids.short(enemy.unitId)} ${enemy.unitType} at '
         '${_at(enemy.position)}, hp ${enemy.hp.round()}/'
         '${enemy.maxHp.round()}, ${nearest(enemy)}';
-    String hqLine(HqView hq) =>
-        '${hq.team == team ? 'Your' : 'Enemy'} HQ (id hq-${hq.team}) at '
-        '${_at(hq.position)}, hp ${hq.hp.round()}/${hq.maxHp.round()}.';
+    String teamLine(UnitView unit) =>
+        '${unit.team == team ? 'Your' : 'Enemy'} ${unit.unitType} (id '
+        '${ids.short(unit.unitId)}) at ${_at(unit.position)}, hp '
+        '${unit.hp.round()}/${unit.maxHp.round()}.';
     final allyPlaces = {for (final unit in allies) _at(unit.position)};
     final alliesLine =
         'Allied units (other players of your team): ${allies.length}, at '
@@ -182,7 +192,7 @@ Use only ids from the view. Read the answers to your last orders: a refused orde
     final lines = <String>[
       mapLine,
       'You are team $team.',
-      for (final hq in view.hqs.values) hqLine(hq),
+      for (final unit in teams) teamLine(unit),
       'Your units:',
       for (final unit in mine) '- ${_own(unit, now)}',
       if (allies.isNotEmpty) alliesLine,

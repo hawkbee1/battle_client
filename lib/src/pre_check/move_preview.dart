@@ -5,13 +5,13 @@ import 'package:battle_protocol/battle_protocol.dart';
 import 'package:battle_rules/battle_rules.dart'
     show
         ApPool,
-        HqSettings,
         MoveRefusal,
         Movement,
         MovementCost,
         MovementRefused,
         Mover,
         TerrainData,
+        UnitInPath,
         UnitsData;
 import 'package:equatable/equatable.dart';
 
@@ -132,9 +132,13 @@ final class MovePreviewer {
   final TerrainData terrain;
 
   /// [unit] moves to [destination] at battle time [time] (COMBAT-03,
-  /// COMBAT-06, MAP-47, MAP-50). [seen] are the units its section sees. A
-  /// path that costs more than the unit's AP now is refused, as the host
-  /// refuses it (MAP-20, decision 245).
+  /// COMBAT-06, MAP-47, MAP-50), with its type's movement (`Mover.unit`: the
+  /// HQ's `push` profile at 5 m per hour, HQ-10, HQ-14, decision 177). [seen]
+  /// are the units its section sees. A path that costs more than the unit's
+  /// AP now is refused, as the host refuses it (MAP-20, decision 245). For a
+  /// type whose order a unit in its path ends (HQ-12), the host stops it
+  /// before that unit: the preview neither guesses it nor refuses a taken
+  /// destination.
   MovePlan preview({
     required UnitView unit,
     required Position destination,
@@ -154,7 +158,9 @@ final class MovePreviewer {
     if (from == null) return const MoveUnplanned();
     final goal = planner.cellAt(destination);
     if (goal == null) return const MoveRefused(PreCheckRefusal.offMap);
-    if (!unit.flying && _taken(unit, type.hitBox.width, goal, seen)) {
+    if (!unit.flying &&
+        type.unitInPath == UnitInPath.stopsBefore &&
+        _taken(unit, type.hitBox.width, goal, seen)) {
       return const MoveRefused(PreCheckRefusal.occupied);
     }
     return _plan(
@@ -165,34 +171,6 @@ final class MovePreviewer {
       destination: destination,
       time: time,
       flying: unit.flying,
-    );
-  }
-
-  /// The section's own [hq] moves to [destination] at battle time [time], on
-  /// the manager's order (HQ-10, decision 177): its path and AP cost on the
-  /// `push` profile at `hq.ap_per_m` ([settings]), from its own pool
-  /// (HQ-14). A path that costs more than the HQ's AP now is refused
-  /// (decision 245). A unit in its path ends the order on the host (HQ-12):
-  /// the preview does not guess it.
-  MovePlan previewHq({
-    required HqView hq,
-    required HqSettings settings,
-    required Position destination,
-    required Duration time,
-  }) {
-    final ap = hq.ap;
-    final from = planner.cellAt(hq.position);
-    if (ap == null || from == null) return const MoveUnplanned();
-    final goal = planner.cellAt(destination);
-    if (goal == null) return const MoveRefused(PreCheckRefusal.offMap);
-    return _plan(
-      mover: Mover.hq(settings),
-      from: from,
-      goal: goal,
-      ap: ap,
-      destination: destination,
-      time: time,
-      flying: false,
     );
   }
 

@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:battle_protocol/battle_protocol.dart';
+import 'package:battle_rules/battle_rules.dart' show UnitOwnership, UnitsData;
 
 /// The AP of [ap] at battle time [time] (COMBAT-02): AP recovers at its
 /// constant rate from its last value up to its maximum, so the client shows
@@ -19,9 +20,9 @@ double apAt(ApView ap, Duration time) {
 /// A section's view as its client holds it (M6 Issue 7): the whole view
 /// the host sends at sign-in, then each tick's update applied to it. It
 /// holds what the host's view of the section holds (`SectionView`): the
-/// units the section knows, the HQs it sees, the relics, the victory
-/// countdown, its private state and the delta layer (MAP-08); and the
-/// `Roster` and the `ManagerNotice` the host sends after it (M7.7).
+/// units the section knows, the HQs among them (decision 265), the relics,
+/// the victory countdown, its private state and the delta layer (MAP-08);
+/// and the `Roster` and the `ManagerNotice` the host sends after it (M7.7).
 ///
 /// A unit is replaced whole when the host sends it whole (it came into
 /// sight, or its private state changed); a unit the section sees changes
@@ -33,14 +34,12 @@ final class HeldView {
   new();
 
   final _units = <String, UnitView>{};
-  final _hqs = <String, HqView>{};
   final _relics = <String, RelicView>{};
   final _craters = <CraterDug>[];
   final _built = <String, StructureBuilt>{};
   final _damaged = <String, ObjectDamaged>{};
   final _destroyed = <String, ObjectDestroyed>{};
   final _recalls = <String, Duration>{};
-  final _hqArrivals = <String, Duration>{};
 
   /// The battle time of the last view or update.
   Duration? get at => _at;
@@ -58,13 +57,6 @@ final class HeldView {
   /// whole view does not hold it: a recall begun before the client's last
   /// sign-in is not known.
   Map<String, Duration> get recalls => UnmodifiableMapView(_recalls);
-
-  /// When each HQ the section saw start a move arrives, by team: the battle
-  /// time of its last `MoveStarted` (HQ-10, decision 236: the host puts the
-  /// HQ where it goes at once, and a view draws it getting there). Like
-  /// [recalls], only the live updates tell it: a move begun before the
-  /// client's last sign-in is not known.
-  Map<String, Duration> get hqArrivals => UnmodifiableMapView(_hqArrivals);
 
   /// What the battle lets the section buy, as the host sent it after the
   /// whole view (ECO-04, COMBAT-27, M7.7); null until it came. A resync
@@ -91,8 +83,22 @@ final class HeldView {
   /// The units the section knows, its own included, by ID.
   Map<String, UnitView> get units => UnmodifiableMapView(_units);
 
-  /// The HQs it sees, by team.
-  Map<String, HqView> get hqs => UnmodifiableMapView(_hqs);
+  /// The HQ of [team] among the [units] the section knows: the unit whose
+  /// type its team owns and places at its starting point (decision 265,
+  /// HQ-01), found by its type's components and never by its ID; null while
+  /// the section does not know it or its type is not in [types].
+  UnitView? hqOf(String team, UnitsData types) {
+    for (final unit in _units.values) {
+      final type = types.unitTypes[unit.unitType];
+      if (unit.team == team &&
+          type != null &&
+          type.owner == UnitOwnership.teamManager &&
+          type.life.onePerTeam) {
+        return unit;
+      }
+    }
+    return null;
+  }
 
   /// The relics, by ID.
   Map<String, RelicView> get relics => UnmodifiableMapView(_relics);
@@ -123,7 +129,6 @@ final class HeldView {
       weather: _weather!,
       section: section,
       units: _units.values.toList(),
-      hqs: _hqs.values.toList(),
       relics: _relics.values.toList(),
       hold: _hold,
       world: world,
@@ -161,9 +166,6 @@ final class HeldView {
     _units
       ..clear()
       ..addEntries(view.units.map((unit) => MapEntry(unit.unitId, unit)));
-    _hqs
-      ..clear()
-      ..addEntries(view.hqs.map((hq) => MapEntry(hq.team, hq)));
     _relics
       ..clear()
       ..addEntries(view.relics.map((relic) => MapEntry(relic.relicId, relic)));
@@ -209,10 +211,6 @@ final class HeldView {
       _damage(hit.targetId, hit.damage, whole);
     }
     _section = update.section ?? _section;
-    for (final hq in update.hqs) {
-      _hqs[hq.team] = hq;
-    }
-    update.hqsGone.forEach(_hqs.remove);
     for (final relic in update.relics) {
       _relics[relic.relicId] = relic;
     }
@@ -223,7 +221,6 @@ final class HeldView {
       case Attacked(:final impacts):
         _hits(impacts, whole);
       case UnitHealed(targetId: final id, :final hp) ||
-          HqHealed(targetId: final id, :final hp) ||
           Repaired(targetId: final id, :final hp):
         if (_units[id] case final unit? when !whole.contains(id)) {
           _units[id] = _with(unit, hp: hp);
@@ -236,10 +233,6 @@ final class HeldView {
         _hold = HoldView(team: team, since: at, winsAt: winsAt);
       case ManagerChanged(:final accountId):
         _manager = accountId;
-      // An HQ is a mover by its target ID, `hq-` and its team.
-      case MoveStarted(:final moverId, :final arrivesAt)
-          when moverId.startsWith('hq-'):
-        _hqArrivals[moverId.substring(3)] = arrivesAt;
       case VictoryHoldReset():
         _hold = null;
       case StructureBuilt() ||

@@ -5,13 +5,7 @@ import 'package:battle_client/battle_client.dart';
 import 'package:battle_pathfinding/battle_pathfinding.dart' as nav;
 import 'package:battle_protocol/battle_protocol.dart';
 import 'package:battle_rules/battle_rules.dart'
-    show
-        BattleSettings,
-        MovementCost,
-        Mover,
-        PathSample,
-        TerrainData,
-        UnitsData;
+    show MovementCost, Mover, PathSample, TerrainData, UnitsData;
 import 'package:test/test.dart';
 
 /// The plan's own files, read from the hawkbee checkout (stack decision 7).
@@ -45,7 +39,7 @@ $extra
 ''';
 
 /// A unit of [type] at cell ([cx], [cy]) of 10 m cells, or at [at], with
-/// [ap] AP.
+/// [ap] AP; one its team owns, the HQ, when [teamOwned] (decision 265).
 UnitView _unit(
   String id, {
   String type = 'soldier',
@@ -58,10 +52,11 @@ UnitView _unit(
   bool flying = false,
   UnitPlace place = UnitPlace.deployed,
   String team = 'blue',
+  bool teamOwned = false,
 }) => UnitView(
   unitId: id,
   unitType: type,
-  sectionId: 's-$team',
+  sectionId: teamOwned ? null : 's-$team',
   team: team,
   hp: 100,
   maxHp: 100,
@@ -112,34 +107,33 @@ void main() {
   }
 
   group(MovePreviewer, () {
-    group('the HQ', () {
-      final settings = BattleSettings.parse(_plan('battle.yaml')).hq;
+    group('the HQ, a unit (decision 265)', () {
+      final type = units.unitTypes['hq']!;
 
-      HqView hq({double ap = 30, bool own = true}) => HqView(
-        team: 'blue',
-        position: _at(0, 0),
-        hp: 200,
-        maxHp: 200,
-        ap: own
-            ? ApView(value: ap, at: _now, perHour: 1, max: settings.apMax)
-            : null,
-      );
+      UnitView hq({double ap = 30, String team = 'blue'}) =>
+          _unit('hq-$team', type: 'hq', ap: ap, team: team, teamOwned: true);
 
-      MovePlan previewHq(String map, HqView hq, Position to) => previewer(map)
-          .previewHq(hq: hq, settings: settings, destination: to, time: _now);
+      test('HQ-10 HQ-14 decision 177 a 20 m move on flat grass costs 4 AP '
+          'and takes 4 h, priced as the host prices it', () {
+        final move = ready(
+          preview(previewer(_map(['g g g g'])), hq(), _at(2, 0)),
+        );
+        const samples = [
+          PathSample(terrainType: 'grass', slopeDegrees: 0, lengthM: 20),
+        ];
 
-      test('HQ-10 HQ-14 decision 177 its path costs hq.ap_per_m a metre on '
-          'grass and it arrives at hq.speed_m_per_h', () {
-        final move = ready(previewHq(_map(['g g g g']), hq(), _at(2, 0)));
-
-        expect(move.costAp, closeTo(20 * settings.apPerM, 1e-9));
+        expect(move.costAp, closeTo(4, 1e-9));
+        expect(
+          move.costAp,
+          closeTo(
+            MovementCost(terrain).ofPath(Mover.unit(type), samples)!,
+            1e-9,
+          ),
+        );
         expect(move.lengthM, closeTo(20, 1e-9));
         expect(
-          move.arrivesAt,
-          _now +
-              Duration(
-                microseconds: (20 / settings.speedMPerH * 3600 * 1e6).round(),
-              ),
+          (move.arrivesAt - _now).inSeconds,
+          closeTo(4 * Duration.secondsPerHour, 1),
         );
         expect(move.cells.first, const Cell(0, 0));
         expect(move.points.last, _at(2, 0));
@@ -147,34 +141,35 @@ void main() {
 
       test('HQ-14 decision 245 a path beyond its AP is refused', () {
         expect(
-          previewHq(_map(['g g g g']), hq(ap: 1), _at(2, 0)),
-          equals(
-            MoveRefused(
-              PreCheckRefusal.notEnoughAp,
-              costAp: 20 * settings.apPerM,
-            ),
-          ),
+          preview(previewer(_map(['g g g g'])), hq(ap: 1), _at(2, 0)),
+          equals(const MoveRefused(PreCheckRefusal.notEnoughAp, costAp: 4)),
         );
       });
 
       test('HQ-11 it does not cross water', () {
         expect(
-          previewHq(_map(['g ~ g']), hq(), _at(2, 0)),
+          preview(previewer(_map(['g ~ g'])), hq(), _at(2, 0)),
           equals(const MoveRefused(PreCheckRefusal.noPath)),
         );
       });
 
-      test('MAP-20 off the map is refused', () {
+      test('HQ-12 a unit standing at its goal is left to the host, which '
+          'ends the order before it', () {
+        final soldiers = [
+          for (var i = 0; i < 10; i++) _unit('s-$i', cx: 2, team: 'red'),
+        ];
+
         expect(
-          previewHq(_map(['g g']), hq(), _at(9, 0)),
-          equals(const MoveRefused(PreCheckRefusal.offMap)),
+          preview(previewer(_map(['g g g'])), hq(), _at(2, 0), seen: soldiers),
+          isA<MovePreview>(),
         );
       });
 
-      test('HQ-14 an HQ whose AP the section does not know is not planned', () {
+      test('HQ-14 decision 237 an HQ whose AP the section is not told (an '
+          "enemy's) is not on its field", () {
         expect(
-          previewHq(_map(['g g']), hq(own: false), _at(1, 0)),
-          equals(const MoveUnplanned()),
+          preview(previewer(_map(['g g'])), hq(team: 'red'), _at(1, 0)),
+          equals(const MoveRefused(PreCheckRefusal.notOnField)),
         );
       });
     });

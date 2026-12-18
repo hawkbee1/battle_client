@@ -6,7 +6,6 @@ import 'package:battle_rules/battle_rules.dart'
     show
         CaptureSettings,
         CombatData,
-        HqSettings,
         SectionLevel,
         StorageSettings,
         UnitAction,
@@ -112,10 +111,14 @@ enum PreCheckRefusal {
   /// The relic is the unit's team's already.
   alreadyOwned('already_owned'),
 
-  /// The target is not of the team: the HQ heals friends only (HQ-50).
+  /// The target is not of the team: a heal goes to friends only (UNIT-35,
+  /// HQ-50).
   targetNotFriendly('target_not_friendly'),
 
-  /// The target is further than the HQ's heal reaches (HQ-50).
+  /// The target's type is never healed nor repaired: the HQ (decision 139).
+  targetIsHq('target_is_hq'),
+
+  /// The target is further than the heal reaches (`heal_range_m`, HQ-50).
   tooFar('too_far');
 
   new(this.code);
@@ -258,7 +261,6 @@ final class OrderPreCheck {
     required this.units,
     required this.storage,
     required this.capture,
-    required this.hq,
   });
 
   /// The weapons (`combat.yaml`).
@@ -276,10 +278,6 @@ final class OrderPreCheck {
   /// a unit adds to its team's pot (RELIC-05, RELIC-09).
   final CaptureSettings capture;
 
-  /// The HQ's numbers (`hq` of `battle.yaml`): its AP, its heal and its
-  /// sight (HQ-14, HQ-50, HQ-52).
-  final HqSettings hq;
-
   /// How close to its storage place a unit swaps its weapon, in metres.
   double get storeRadiusM => storage.storeRadiusM;
 
@@ -289,7 +287,7 @@ final class OrderPreCheck {
 
   /// [shooter] fires at [target], a unit of the section's view, at battle time
   /// [time] (COMBAT-11): an enemy, never a unit of its own team (decision
-  /// 247).
+  /// 247). An enemy HQ is one of those units (COMBAT-15, decision 265).
   PreChecked fire({
     required UnitView shooter,
     required UnitView? target,
@@ -311,27 +309,6 @@ final class OrderPreCheck {
       return const PreCheckRefused(PreCheckRefusal.cannotHitFlying);
     }
     if (_distanceM(shooter.position!, at) > weapon.rangeM) {
-      return const PreCheckRefused(PreCheckRefusal.outOfRange);
-    }
-    return _shot(shooter, weapon, time);
-  }
-
-  /// [shooter] fires at the HQ [hq], one the section sees (COMBAT-11,
-  /// COMBAT-15): never its own team's (decision 247).
-  PreChecked fireAtHq({
-    required UnitView shooter,
-    required HqView hq,
-    required Duration time,
-  }) {
-    final early = _armed(shooter);
-    if (early != null) return early;
-    if (hq.team == shooter.team) {
-      return const PreCheckRefused(PreCheckRefusal.targetIsFriendly);
-    }
-    final weapon = weaponType(shooter.weapon);
-    // A weapon this client does not know: the host decides.
-    if (weapon == null) return const PreCheckPassed();
-    if (_distanceM(shooter.position!, hq.position) > weapon.rangeM) {
       return const PreCheckRefused(PreCheckRefusal.outOfRange);
     }
     return _shot(shooter, weapon, time);
@@ -417,31 +394,43 @@ final class OrderPreCheck {
     UnitAction.capture => capture.contributionAp,
     UnitAction.push => combat.push.contributionAp,
     UnitAction.repair => combat.actions.repair.ap,
-    UnitAction.heal => units.unitTypes[unit.unitType]?.role.healAp,
+    UnitAction.heal => units.unitTypes[unit.unitType]?.role.heal?.ap,
     UnitAction.observe => units.unitTypes[unit.unitType]?.role.observe?.ap,
     UnitAction.build => null,
   };
 
-  /// The team's own [hqView] heals [target] at battle time [time] (HQ-50), in
-  /// the host's order of refusals: a unit of another team, one further than
-  /// `hq.heal_range_m`, then the HQ's AP (decision 245). An HQ whose AP the
-  /// section is not told, and a target on another surface, are the host's
-  /// to say.
-  PreChecked hqHeal({
-    required HqView hqView,
+  /// [healer] heals [target] at battle time [time] (UNIT-35, HQ-50), in the
+  /// host's order of refusals: a healer or a target off the field, a target
+  /// further than the heal reaches (`heal_range_m`), a type that does not
+  /// list `heal` (UNIT-38), a unit of another team, one never healed
+  /// (decision 139), then the healer's AP (decision 245). The HQ heals as any
+  /// healer does, from its own pool (decision 265). A type this client does
+  /// not know, and a target on another surface, are the host's to say.
+  PreChecked heal({
+    required UnitView healer,
     required UnitView target,
     required Duration time,
   }) {
-    if (target.team != hqView.team) {
-      return const PreCheckRefused(PreCheckRefusal.targetNotFriendly);
-    }
     final at = target.position;
-    if (at == null) return const PreCheckRefused(PreCheckRefusal.notOnField);
-    if (_distanceM(hqView.position, at) > hq.healRangeM) {
+    if (!_onField(healer) || at == null) {
+      return const PreCheckRefused(PreCheckRefusal.notOnField);
+    }
+    final type = units.unitTypes[healer.unitType];
+    if (type == null) return const PreCheckPassed();
+    final heal = type.role.heal;
+    if (heal != null && _distanceM(healer.position!, at) > heal.rangeM) {
       return const PreCheckRefused(PreCheckRefusal.tooFar);
     }
-    final ap = hqView.ap;
-    return ap == null ? const PreCheckPassed() : _paid(ap, hq.healAp, time);
+    if (heal == null || !type.actions.contains(UnitAction.heal)) {
+      return const PreCheckRefused(PreCheckRefusal.notInActions);
+    }
+    if (target.team != healer.team) {
+      return const PreCheckRefused(PreCheckRefusal.targetNotFriendly);
+    }
+    if (units.unitTypes[target.unitType]?.life.healable == false) {
+      return const PreCheckRefused(PreCheckRefusal.targetIsHq);
+    }
+    return _paid(healer.private!.ap, heal.ap, time);
   }
 
   /// The horizontal distance between two positions, in metres: the host's
@@ -557,7 +546,7 @@ final class OrderPreCheck {
     if (!_onField(unit)) {
       return const StoreNotPossible(PreCheckRefusal.notOnField);
     }
-    if (this.units.unitTypes[unit.unitType]?.storable == false) {
+    if (this.units.unitTypes[unit.unitType]?.life.storable == false) {
       return const StoreNotPossible(PreCheckRefusal.neverStored);
     }
     if (units.any((other) => other.private?.transportId == unit.unitId)) {
@@ -714,10 +703,10 @@ final class OrderPreCheck {
         _isCommander(unit.unitType) && unit.private != null && !_isActive(unit),
   );
 
-  static const _commanderCategory = 'commander';
-
+  /// Whether [unitType] leads its section (`life.leadsSection`): the
+  /// commander (decisions 250, 257).
   bool _isCommander(String unitType) =>
-      units.unitTypes[unitType]?.category == _commanderCategory;
+      units.unitTypes[unitType]?.life.leadsSection ?? false;
 
   static bool _isActive(UnitView unit) =>
       unit.private!.place == UnitPlace.deployed ||
@@ -730,7 +719,7 @@ final class OrderPreCheck {
   List<UnitView> _counted(Iterable<UnitView> owned) => [
     for (final unit in owned)
       if (unit.private != null &&
-          units.unitTypes[unit.unitType]?.countsInSectionCap != false)
+          units.unitTypes[unit.unitType]?.life.countsInSectionCap != false)
         unit,
   ];
 
@@ -742,7 +731,9 @@ final class OrderPreCheck {
     SectionPrivate section,
     Iterable<UnitView> owned,
   ) {
-    if (units.unitTypes[unitType]?.countsInSectionCap == false) return true;
+    if (units.unitTypes[unitType]?.life.countsInSectionCap == false) {
+      return true;
+    }
     final counted = _counted(owned);
     final levels = SectionLevel(units.progression);
     return levels.hasRoom(
@@ -759,7 +750,9 @@ final class OrderPreCheck {
     SectionPrivate section,
     Iterable<UnitView> owned,
   ) {
-    if (units.unitTypes[unitType]?.countsInSectionCap == false) return true;
+    if (units.unitTypes[unitType]?.life.countsInSectionCap == false) {
+      return true;
+    }
     final levels = SectionLevel(units.progression);
     return levels.hasRoomOnField(
       level: levels.levelFor(section.xp),

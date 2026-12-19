@@ -260,6 +260,7 @@ void main() {
       UnitView hq({String team = 'red', double x = 200}) => UnitView(
         unitId: 'hq-$team',
         unitType: 'hq',
+        sectionId: null,
         team: team,
         hp: 200,
         maxHp: 200,
@@ -537,7 +538,7 @@ void main() {
 
         expect(
           heal(medic, hq()),
-          const PreCheckRefused(PreCheckRefusal.targetIsHq),
+          const PreCheckRefused(PreCheckRefusal.targetNotHealable),
         );
       });
 
@@ -548,17 +549,20 @@ void main() {
         );
       });
 
-      test('a healer or a friend not on the field is refused', () {
+      test('a friend not on the field is refused', () {
         expect(
           heal(hq(), unit('u-1', place: UnitPlace.stored)),
-          const PreCheckRefused(PreCheckRefusal.notOnField),
+          equals(const PreCheckRefused(PreCheckRefusal.notOnField)),
         );
+      });
+
+      test('a healer not on the field is refused', () {
         expect(
           heal(
             unit('m-1', type: 'medic', place: UnitPlace.stored),
             unit('u-1'),
           ),
-          const PreCheckRefused(PreCheckRefusal.notOnField),
+          equals(const PreCheckRefused(PreCheckRefusal.notOnField)),
         );
       });
 
@@ -690,7 +694,7 @@ void main() {
         );
         expect(
           check.roleCostAp(unit('m-1', type: 'medic'), UnitAction.heal),
-          check.units.unitTypes['medic']!.role.heal!.ap,
+          check.units.unitTypes['medic']!.heal!.ap,
         );
         expect(
           check.roleCostAp(unit('s-1', type: 'scout'), UnitAction.observe),

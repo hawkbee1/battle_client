@@ -125,7 +125,7 @@ Use only ids from the view. Read the answers to your last orders: a refused orde
   }) {
     final radius = rules.captureRadiusM;
     // A unit no section owns is its team's: the HQ (decision 265).
-    final teams = [
+    final teamUnits = [
       for (final unit in view.units.values)
         if (unit.sectionId == null) unit,
     ];
@@ -192,7 +192,7 @@ Use only ids from the view. Read the answers to your last orders: a refused orde
     final lines = <String>[
       mapLine,
       'You are team $team.',
-      for (final unit in teams) teamLine(unit),
+      for (final unit in teamUnits) teamLine(unit),
       'Your units:',
       for (final unit in mine) '- ${_own(unit, now)}',
       if (allies.isNotEmpty) alliesLine,

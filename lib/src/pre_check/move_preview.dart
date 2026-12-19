@@ -159,7 +159,7 @@ final class MovePreviewer {
     final goal = planner.cellAt(destination);
     if (goal == null) return const MoveRefused(PreCheckRefusal.offMap);
     if (!unit.flying &&
-        type.unitInPath == UnitInPath.stopsBefore &&
+        type.movement.unitInPath == UnitInPath.stopsBefore &&
         _taken(unit, type.hitBox.width, goal, seen)) {
       return const MoveRefused(PreCheckRefusal.occupied);
     }

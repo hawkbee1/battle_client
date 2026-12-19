@@ -2,7 +2,6 @@ import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:battle_protocol/battle_protocol.dart';
-import 'package:battle_rules/battle_rules.dart' show UnitOwnership, UnitsData;
 
 /// The AP of [ap] at battle time [time] (COMBAT-02): AP recovers at its
 /// constant rate from its last value up to its maximum, so the client shows
@@ -82,23 +81,6 @@ final class HeldView {
 
   /// The units the section knows, its own included, by ID.
   Map<String, UnitView> get units => UnmodifiableMapView(_units);
-
-  /// The HQ of [team] among the [units] the section knows: the unit whose
-  /// type its team owns and places at its starting point (decision 265,
-  /// HQ-01), found by its type's components and never by its ID; null while
-  /// the section does not know it or its type is not in [types].
-  UnitView? hqOf(String team, UnitsData types) {
-    for (final unit in _units.values) {
-      final type = types.unitTypes[unit.unitType];
-      if (unit.team == team &&
-          type != null &&
-          type.owner == UnitOwnership.teamManager &&
-          type.life.onePerTeam) {
-        return unit;
-      }
-    }
-    return null;
-  }
 
   /// The relics, by ID.
   Map<String, RelicView> get relics => UnmodifiableMapView(_relics);

@@ -116,7 +116,7 @@ enum PreCheckRefusal {
   targetNotFriendly('target_not_friendly'),
 
   /// The target's type is never healed nor repaired: the HQ (decision 139).
-  targetIsHq('target_is_hq'),
+  targetNotHealable('target_not_healable'),
 
   /// The target is further than the heal reaches (`heal_range_m`, HQ-50).
   tooFar('too_far');
@@ -394,15 +394,15 @@ final class OrderPreCheck {
     UnitAction.capture => capture.contributionAp,
     UnitAction.push => combat.push.contributionAp,
     UnitAction.repair => combat.actions.repair.ap,
-    UnitAction.heal => units.unitTypes[unit.unitType]?.role.heal?.ap,
+    UnitAction.heal => units.unitTypes[unit.unitType]?.heal?.ap,
     UnitAction.observe => units.unitTypes[unit.unitType]?.role.observe?.ap,
     UnitAction.build => null,
   };
 
   /// [healer] heals [target] at battle time [time] (UNIT-35, HQ-50), in the
-  /// host's order of refusals: a healer or a target off the field, a target
-  /// further than the heal reaches (`heal_range_m`), a type that does not
-  /// list `heal` (UNIT-38), a unit of another team, one never healed
+  /// host's order of refusals: a healer or a target off the field, a type
+  /// that does not list `heal` (UNIT-38), a target further than the heal
+  /// reaches (`heal_range_m`), a unit of another team, one never healed
   /// (decision 139), then the healer's AP (decision 245). The HQ heals as any
   /// healer does, from its own pool (decision 265). A type this client does
   /// not know, and a target on another surface, are the host's to say.
@@ -417,18 +417,18 @@ final class OrderPreCheck {
     }
     final type = units.unitTypes[healer.unitType];
     if (type == null) return const PreCheckPassed();
-    final heal = type.role.heal;
-    if (heal != null && _distanceM(healer.position!, at) > heal.rangeM) {
-      return const PreCheckRefused(PreCheckRefusal.tooFar);
-    }
+    final heal = type.heal;
     if (heal == null || !type.actions.contains(UnitAction.heal)) {
       return const PreCheckRefused(PreCheckRefusal.notInActions);
+    }
+    if (_distanceM(healer.position!, at) > heal.rangeM) {
+      return const PreCheckRefused(PreCheckRefusal.tooFar);
     }
     if (target.team != healer.team) {
       return const PreCheckRefused(PreCheckRefusal.targetNotFriendly);
     }
     if (units.unitTypes[target.unitType]?.life.healable == false) {
-      return const PreCheckRefused(PreCheckRefusal.targetIsHq);
+      return const PreCheckRefused(PreCheckRefusal.targetNotHealable);
     }
     return _paid(healer.private!.ap, heal.ap, time);
   }

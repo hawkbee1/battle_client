@@ -1,8 +1,5 @@
-import 'dart:io';
-
 import 'package:battle_client/battle_client.dart';
 import 'package:battle_protocol/battle_protocol.dart';
-import 'package:battle_rules/battle_rules.dart' show UnitsData;
 import 'package:test/test.dart';
 
 import '../helpers/streams.dart';
@@ -479,44 +476,6 @@ void main() {
       final hq = view.units['hq-team-1']!;
       expect(hq.position, equals(const Position(300, 400, 0)));
       expect(hq.movingUntil, equals(arrives));
-    });
-
-    group('hqOf', () {
-      final types = UnitsData.parse(
-        File('../../apps/battle_team/plan/data/units.yaml').readAsStringSync(),
-      );
-
-      test('decision 265 HQ-01 finds the HQ of a team by its components, '
-          'not by its ID', () {
-        final hq = _hq('team-1', id: 'base-of-team-1');
-        final view = HeldView()
-          ..apply(
-            _whole(
-              units: [
-                _unit('a', team: 'team-1'),
-                hq,
-              ],
-            ),
-          );
-
-        expect(view.hqOf('team-1', types), equals(hq));
-        expect(view.hqOf('team-2', types), isNull);
-      });
-
-      test('a unit whose type its team does not own, or one the data does not '
-          'know, is no HQ', () {
-        final view = HeldView()
-          ..apply(
-            _whole(
-              units: [
-                _unit('camp', team: 'team-1', type: 'encampment'),
-                _unit('x', section: null, team: 'team-1', type: 'unknown'),
-              ],
-            ),
-          );
-
-        expect(view.hqOf('team-1', types), isNull);
-      });
     });
 
     test('HQ-32 a recall is held until the unit is stored or deployed, '

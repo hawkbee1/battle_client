@@ -313,8 +313,8 @@ void main() {
       expect(view.relics['r-1']!.owner, equals('team-2'));
     });
 
-    test('decision 236 a move seen keeps the time it arrives, and a move '
-        'with none ends it', () {
+    test('decision 236 a move seen keeps the time it arrives, where and '
+        'when it started, and a move with none ends it', () {
       final view = HeldView()
         ..apply(_whole(units: [_unit('a')]))
         ..apply(
@@ -324,19 +324,24 @@ void main() {
                 'a',
                 Position(7, 8, 9),
                 movingUntil: Duration(hours: 2, seconds: 30),
+                movingFrom: Position(100, 200, 0),
+                movingSince: Duration(hours: 2),
               ),
             ],
           ),
         );
-      expect(
-        view.units['a']!.movingUntil,
-        const Duration(hours: 2, seconds: 30),
-      );
+      final moving = view.units['a']!;
+      expect(moving.movingUntil, const Duration(hours: 2, seconds: 30));
+      expect(moving.movingFrom, const Position(100, 200, 0));
+      expect(moving.movingSince, const Duration(hours: 2));
 
       view.apply(_tick(moved: const [UnitPosition('a', Position(1, 2, 3))]));
 
-      expect(view.units['a']!.movingUntil, isNull);
-      expect(view.units['a']!.position, const Position(1, 2, 3));
+      final arrived = view.units['a']!;
+      expect(arrived.movingUntil, isNull);
+      expect(arrived.movingFrom, isNull);
+      expect(arrived.movingSince, isNull);
+      expect(arrived.position, const Position(1, 2, 3));
     });
 
     test('COMBAT-57 COMBAT-58 hit points follow hits, bursts, shots of '

@@ -163,13 +163,9 @@ final class HeldView {
   void _update(TickUpdate update) {
     _at = update.at;
     _weather = update.weather ?? _weather;
-    for (final UnitPosition(:unitId, :position, :movingUntil) in update.moved) {
-      if (_units[unitId] case final unit?) {
-        _units[unitId] = _with(
-          unit,
-          position: position,
-          movingUntil: () => movingUntil,
-        );
+    for (final moved in update.moved) {
+      if (_units[moved.unitId] case final unit?) {
+        _units[moved.unitId] = _with(unit, moved: moved);
       }
     }
     // A unit sent whole already holds this tick's hits and heals.
@@ -265,22 +261,21 @@ final class HeldView {
     for (final cell in cells) '${cell.x},${cell.y},${cell.island}',
   ].join(' ');
 
-  static UnitView _with(
-    UnitView unit, {
-    Position? position,
-    Duration? Function()? movingUntil,
-    double? hp,
-  }) => UnitView(
-    unitId: unit.unitId,
-    unitType: unit.unitType,
-    sectionId: unit.sectionId,
-    team: unit.team,
-    hp: hp ?? unit.hp,
-    maxHp: unit.maxHp,
-    position: position ?? unit.position,
-    movingUntil: movingUntil == null ? unit.movingUntil : movingUntil(),
-    flying: unit.flying,
-    weapon: unit.weapon,
-    private: unit.private,
-  );
+  /// [unit] where [moved] puts it, its move with it, or with [hp].
+  static UnitView _with(UnitView unit, {UnitPosition? moved, double? hp}) =>
+      UnitView(
+        unitId: unit.unitId,
+        unitType: unit.unitType,
+        sectionId: unit.sectionId,
+        team: unit.team,
+        hp: hp ?? unit.hp,
+        maxHp: unit.maxHp,
+        position: moved?.position ?? unit.position,
+        movingUntil: moved == null ? unit.movingUntil : moved.movingUntil,
+        movingFrom: moved == null ? unit.movingFrom : moved.movingFrom,
+        movingSince: moved == null ? unit.movingSince : moved.movingSince,
+        flying: unit.flying,
+        weapon: unit.weapon,
+        private: unit.private,
+      );
 }

@@ -127,11 +127,11 @@ Use only ids from the view. Read the answers to your last orders: a refused orde
     // A unit no section owns is its team's: the HQ (decision 265).
     final teamUnits = [
       for (final unit in view.units.values)
-        if (unit.sectionId == null) unit,
+        if (unit.isTeamOwned) unit,
     ];
     final sections = [
       for (final unit in view.units.values)
-        if (unit.sectionId != null) unit,
+        if (!unit.isTeamOwned) unit,
     ];
     final mine = [
       for (final unit in sections)

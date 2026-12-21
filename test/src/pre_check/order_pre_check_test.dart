@@ -52,8 +52,9 @@ UnitView unit(
   ),
 );
 
-/// An enemy the section sees at [x] and [y] metres.
-UnitView enemy({double x = 200, double y = 100, bool flying = false}) =>
+/// An enemy the section sees at [x] and [y] metres: by default 20 m east of
+/// [unit], within the rifle's 30 m (decision 266).
+UnitView enemy({double x = 120, double y = 100, bool flying = false}) =>
     UnitView(
       unitId: 'r-1',
       unitType: 'soldier',
@@ -131,13 +132,13 @@ void main() {
       });
 
       test('COMBAT-11 a target beyond the weapon range is out of range', () {
-        // The rifle reaches 400 m.
-        final far = enemy(x: 100 + 401);
+        // The rifle reaches 30 m.
+        final far = enemy(x: 100 + 31);
         expect(
           check.fire(shooter: unit('u-1'), target: far, time: _now),
           const PreCheckRefused(PreCheckRefusal.outOfRange),
         );
-        final edge = enemy(x: 100 + 399);
+        final edge = enemy(x: 100 + 29);
         expect(
           check.fire(shooter: unit('u-1'), target: edge, time: _now),
           const PreCheckPassed(),
@@ -145,8 +146,8 @@ void main() {
       });
 
       test('COMBAT-11 range is the horizontal distance, height apart', () {
-        // 300 m east and 300 m south is 424 m, beyond the rifle's 400 m.
-        final diagonal = enemy(x: 100 + 300, y: 100 + 300);
+        // 25 m east and 25 m south is 35 m, beyond the rifle's 30 m.
+        final diagonal = enemy(x: 100 + 25, y: 100 + 25);
         expect(
           check.fire(shooter: unit('u-1'), target: diagonal, time: _now),
           const PreCheckRefused(PreCheckRefusal.outOfRange),
@@ -199,13 +200,13 @@ void main() {
 
       test('COMBAT-04 a shot with the AP passes at once', () {
         expect(
-          check.fire(shooter: unit('u-1', ap: 2), target: enemy(), time: _now),
+          check.fire(shooter: unit('u-1', ap: 5), target: enemy(), time: _now),
           const PreCheckPassed(),
         );
       });
 
       test("COMBAT-06 refuses a shot beyond the unit's AP", () {
-        // The rifle costs 2 AP; the unit has 0.5.
+        // The rifle costs 5 AP; the unit has 0.5.
         expect(
           check.fire(
             shooter: unit('u-1', ap: 0.5),
@@ -217,12 +218,12 @@ void main() {
       });
 
       test('COMBAT-06 accepts the shot once the AP have recovered', () {
-        // 0.5 AP at hour 1 and 1.5 h later it is 2.0: nothing to wait for.
+        // 0.5 AP at hour 1 and 4.5 h later it is 5.0: nothing to wait for.
         expect(
           check.fire(
             shooter: unit('u-1', ap: 0.5),
             target: enemy(),
-            time: const Duration(hours: 2, minutes: 30),
+            time: const Duration(hours: 5, minutes: 30),
           ),
           const PreCheckPassed(),
         );
@@ -252,12 +253,12 @@ void main() {
           const PreCheckRefused(PreCheckRefusal.targetNotSeen),
         );
         expect(check.weaponType('death_ray'), isNull);
-        expect(check.weaponType('rifle')?.rangeM, 400);
+        expect(check.weaponType('rifle')?.rangeM, 30);
       });
     });
 
     group('fire at an HQ, a unit (decision 265)', () {
-      UnitView hq({String team = 'red', double x = 200}) => UnitView(
+      UnitView hq({String team = 'red', double x = 120}) => UnitView(
         unitId: 'hq-$team',
         unitType: 'hq',
         sectionId: null,
@@ -287,7 +288,7 @@ void main() {
 
       test('COMBAT-11 an HQ beyond the weapon range is out of range', () {
         expect(
-          check.fire(shooter: unit('u-1'), target: hq(x: 501), time: _now),
+          check.fire(shooter: unit('u-1'), target: hq(x: 131), time: _now),
           const PreCheckRefused(PreCheckRefusal.outOfRange),
         );
       });

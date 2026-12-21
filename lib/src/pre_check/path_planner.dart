@@ -51,6 +51,9 @@ abstract interface class PathPlanner {
   /// The point of a unit standing on [cell] (flying or not).
   Position pointOf(nav.CellRef cell, {bool flying = false});
 
+  /// The type of ground (`terrain.yaml`) under [position]; null off the map.
+  String? terrainAt(Position position);
+
   /// The cheapest path of [mover] from [from] to [to]; null when there is
   /// none (MAP-37).
   PlannedPath? find({
@@ -115,6 +118,12 @@ final class NavigationPathPlanner implements PathPlanner {
 
   @override
   nav.CellRef? cellAt(Position position) => cellUnder(_map, position);
+
+  @override
+  String? terrainAt(Position position) {
+    final cell = cellUnder(_map, position);
+    return cell == null ? null : _map.cellAt(cell)?.terrain;
+  }
 
   @override
   Position pointOf(nav.CellRef cell, {bool flying = false}) => Position.metres(

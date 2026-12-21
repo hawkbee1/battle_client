@@ -131,6 +131,9 @@ final class MovePreviewer {
   /// The terrain tables (`terrain.yaml`), which price the path.
   final TerrainData terrain;
 
+  /// The type of ground under [position] on the map; null off the map.
+  String? terrainAt(Position position) => planner.terrainAt(position);
+
   /// [unit] moves to [destination] at battle time [time] (COMBAT-03,
   /// COMBAT-06, MAP-47, MAP-50), with its type's movement (`Mover.unit`: the
   /// HQ's `push` profile at 5 m per hour, HQ-10, HQ-14, decision 177). [seen]

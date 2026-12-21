@@ -617,6 +617,17 @@ void main() {
       expect(again.cost, two.cost);
     });
 
+    test('it says the ground under a position, null off the map', () {
+      final planner = NavigationPathPlanner(
+        map: nav.NavigationFixture.parse(_map(['g ~ g'])),
+        terrain: terrain,
+      );
+
+      expect(planner.terrainAt(Position.metres(5, 5, 0)), 'grass');
+      expect(planner.terrainAt(Position.metres(15, 5, 0)), 'river');
+      expect(planner.terrainAt(Position.metres(500, 5, 0)), isNull);
+    });
+
     test('no path is an answer too', () {
       final planner = NavigationPathPlanner(
         map: nav.NavigationFixture.parse(_map(['g w g'])),
@@ -702,6 +713,9 @@ final class _StrandedPlanner implements PathPlanner {
   @override
   Position pointOf(nav.CellRef cell, {bool flying = false}) =>
       Position.metres(cell.x * 10 + 5, 5, 0);
+
+  @override
+  String? terrainAt(Position position) => 'grass';
 
   @override
   PlannedPath? find({
